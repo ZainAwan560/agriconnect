@@ -3,58 +3,344 @@
 @tailwind components;
 @tailwind utilities;
 
-/* AgriConnect theme — deep green / gold, Ndugu clean white portals.
-   Poori theme (animations, reveal, menu-stagger) Muse wale project
-   ki theme.css se port ki gayi hai. */
-:root { --bg:#f4f8ec; --surface:#fff; --text:#1a2e1a; --dim:#5f7161; --border:#dce8d2; --accent:#14532d; --accent2:#16a34a; --gold:#d97706; }
-html { scroll-behavior:smooth; }
-body { background:var(--bg); color:var(--text); }
-.font-display { font-family:"Fraunces", Georgia, serif; }
-.font-urdu { font-family:"Noto Nastaliq Urdu", serif; line-height:2.1; }
-.portal-main h2 { font-size:1.125rem; line-height:1.35; }
-.portal-main h3 { font-size:.9375rem; line-height:1.4; }
-.ndugu-scroll { scrollbar-width:none; } .ndugu-scroll::-webkit-scrollbar { display:none; }
+/* AgriConnect theme — ORIGINAL preview UI (artifact preview, live deploy
+   se pehle wali). Ye file Muse artifact ki theme.css ka poora port hai:
+   deep green / gold palette, Poppins + Fraunces + Nastaliq fonts,
+   down-only 0% scroll reveal, fast menu-stagger, half-page drawer,
+   one-line rule, portal shrink guards — sab waisa ka waisa. */
+:root {
+  color-scheme: light;
+  --bg: #f4f8ec;
+  --surface: #ffffff;
+  --text: #1a2e1a;
+  --dim: #5f7161;
+  --border: #dce8d2;
+  --accent: #14532d;
+  --on-accent: #ffffff;
+  --accent2: #16a34a;
+  --gold: #d97706;
+  --radius: 14px;
+}
 
-@keyframes agc-fade-up { from { opacity:0; transform:translateY(14px);} to { opacity:1; transform:translateY(0);} }
-@keyframes agc-menu-down { from { opacity:0; transform:translateY(-10px);} to { opacity:1; transform:translateY(0);} }
-@keyframes agc-menu-item { from { opacity:0; transform:translateX(-14px);} to { opacity:1; transform:translateX(0);} }
-@keyframes agc-hero-zoom { from { transform:scale(1.07);} to { transform:scale(1);} }
-@keyframes agc-float { 0%,100% { transform:translateY(0);} 50% { transform:translateY(-6px);} }
-@keyframes agc-shimmer { from { background-position:-200% 0;} to { background-position:200% 0;} }
-.anim-page { animation:agc-fade-up .45s cubic-bezier(.22,.8,.32,1) both; }
-.anim-menu { animation:agc-menu-down .3s cubic-bezier(.22,.8,.32,1) both; transform-origin:top center; }
-.anim-float { animation:agc-float 5s ease-in-out infinite; }
-.anim-hero-img { animation:agc-hero-zoom 2.4s cubic-bezier(.22,.8,.32,1) both; }
-.menu-stagger > * { animation:agc-menu-item .38s cubic-bezier(.22,.8,.32,1) both; }
-.menu-stagger > *:nth-child(1){animation-delay:.03s}.menu-stagger > *:nth-child(2){animation-delay:.08s}
-.menu-stagger > *:nth-child(3){animation-delay:.13s}.menu-stagger > *:nth-child(4){animation-delay:.18s}
-.menu-stagger > *:nth-child(5){animation-delay:.23s}.menu-stagger > *:nth-child(6){animation-delay:.28s}
-.menu-stagger > *:nth-child(7){animation-delay:.33s}.menu-stagger > *:nth-child(8){animation-delay:.38s}
-.menu-stagger > *:nth-child(n+9){animation-delay:.43s}
-.gold-strip { background:linear-gradient(100deg,#14532d 0%,#22c55e 30%,#f59e0b 50%,#22c55e 70%,#14532d 100%); background-size:200% 100%; animation:agc-shimmer 7s linear infinite; }
+html {
+  scroll-behavior: smooth;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
 
-/* Scroll reveal — .is-visible par 1s smooth glide; hidden rest state
-   NAHI hai, taake har control hamesha tappable rahe. */
-@keyframes agc-reveal-up { from { opacity:0; transform:translateY(22px);} to { opacity:1; transform:translateY(0);} }
-@keyframes agc-reveal-left { from { opacity:0; transform:translateX(-26px);} to { opacity:1; transform:translateX(0);} }
-@keyframes agc-reveal-right { from { opacity:0; transform:translateX(26px);} to { opacity:1; transform:translateX(0);} }
-@keyframes agc-reveal-zoom { from { opacity:0; transform:scale(.96) translateY(10px);} to { opacity:1; transform:scale(1) translateY(0);} }
-.reveal.is-visible { animation:agc-reveal-up 1s cubic-bezier(.22,1,.36,1) both; }
-.reveal-left.is-visible { animation-name:agc-reveal-left; }
-.reveal-right.is-visible { animation-name:agc-reveal-right; }
-.reveal-zoom.is-visible { animation-name:agc-reveal-zoom; }
+body {
+  font-family: "Poppins", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
 
-.btn-premium { transition:transform .22s cubic-bezier(.22,.8,.32,1), box-shadow .25s ease, background-color .2s ease; }
-.btn-premium:hover { transform:translateY(-2px); box-shadow:0 16px 34px rgba(20,83,45,.28); }
-.btn-premium:active { transform:translateY(0) scale(.98); }
-.anim-card { transition:transform .25s cubic-bezier(.22,.8,.32,1), box-shadow .25s ease; }
-.anim-card:hover { transform:translateY(-3px); box-shadow:0 14px 32px rgba(20,83,45,.16); }
-.img-zoom { overflow:hidden; } .img-zoom img { transition:transform .7s cubic-bezier(.22,.8,.32,1); }
-.img-zoom:hover img { transform:scale(1.07); }
-input:focus, select:focus, textarea:focus { box-shadow:0 0 0 3px rgba(22,163,74,.16); outline:none; }
+/* One tap must work the first time — double-tap-zoom delay khatam. */
+button, a, input, select, textarea, summary, [role="button"] {
+  touch-action: manipulation;
+}
+
+/* Phones par field focus par auto-zoom na ho: fields 16px render hote hain. */
+@media (max-width: 767px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Touch par hover lift/scale nahi — tapped cheez ungli ke neeche na hile. */
+@media (hover: none) {
+  .btn-premium:hover, .anim-card:hover {
+    transform: none;
+  }
+  .img-zoom:hover img {
+    transform: none;
+  }
+}
+
+::selection {
+  background: #bbf7d0;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* ---- AgriConnect classic premium motion ---- */
+@keyframes agc-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes agc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes agc-slide-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes agc-hero-zoom {
+  from { transform: scale(1.07); }
+  to { transform: scale(1); }
+}
+@keyframes agc-pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes agc-menu-down {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes agc-menu-item {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes agc-drawer-in {
+  from { transform: translateX(-103%); }
+  to { transform: translateX(0); }
+}
+@keyframes agc-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes agc-shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+.anim-page {
+  animation: agc-fade-up 0.35s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+.anim-fade {
+  animation: agc-fade-in 0.5s ease both;
+}
+.anim-slide {
+  animation: agc-slide-in 0.4s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+.anim-pop {
+  animation: agc-pop-in 0.5s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+.anim-menu {
+  animation: agc-menu-down 0.3s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  transform-origin: top center;
+}
+/* Half-page side drawer (mobile toggle menus): left se slide-in, ~72%
+   wide — peeche page halki dim ke saath dikhta rehta hai. */
+.anim-drawer {
+  animation: agc-drawer-in 0.34s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+
+/* Toggle lists line-by-line aati hain — FAST cascade (24ms/line, 0.24s
+   glide): poori list ~aadhe second mein tappable ho jati hai. */
+.menu-stagger > * {
+  animation: agc-menu-item 0.24s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+.menu-stagger > *:nth-child(1) { animation-delay: 0.015s; }
+.menu-stagger > *:nth-child(2) { animation-delay: 0.04s; }
+.menu-stagger > *:nth-child(3) { animation-delay: 0.065s; }
+.menu-stagger > *:nth-child(4) { animation-delay: 0.09s; }
+.menu-stagger > *:nth-child(5) { animation-delay: 0.115s; }
+.menu-stagger > *:nth-child(6) { animation-delay: 0.14s; }
+.menu-stagger > *:nth-child(7) { animation-delay: 0.165s; }
+.menu-stagger > *:nth-child(8) { animation-delay: 0.19s; }
+.menu-stagger > *:nth-child(9) { animation-delay: 0.215s; }
+.menu-stagger > *:nth-child(10) { animation-delay: 0.24s; }
+.menu-stagger > *:nth-child(11) { animation-delay: 0.265s; }
+.menu-stagger > *:nth-child(12) { animation-delay: 0.29s; }
+.menu-stagger > *:nth-child(n+13) { animation-delay: 0.31s; }
+
+.anim-float {
+  animation: agc-float 5s ease-in-out infinite;
+}
+
+/* VIP gold strip: navbar ki gold line par slow light sweep. */
+.gold-strip {
+  background: linear-gradient(100deg, #14532d 0%, #22c55e 30%, #f59e0b 50%, #22c55e 70%, #14532d 100%);
+  background-size: 200% 100%;
+  animation: agc-shimmer 7s linear infinite;
+}
+
+.anim-hero-img {
+  animation: agc-hero-zoom 1.8s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+
+.anim-stagger > * {
+  animation: agc-fade-up 0.55s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+.anim-stagger > *:nth-child(1) { animation-delay: 0.04s; }
+.anim-stagger > *:nth-child(2) { animation-delay: 0.12s; }
+.anim-stagger > *:nth-child(3) { animation-delay: 0.2s; }
+.anim-stagger > *:nth-child(4) { animation-delay: 0.28s; }
+.anim-stagger > *:nth-child(5) { animation-delay: 0.36s; }
+.anim-stagger > *:nth-child(6) { animation-delay: 0.44s; }
+.anim-stagger > *:nth-child(7) { animation-delay: 0.52s; }
+.anim-stagger > *:nth-child(8) { animation-delay: 0.6s; }
+.anim-stagger > *:nth-child(n+9) { animation-delay: 0.68s; }
+
+/* ---- Ndugu-style clean white portals ---- */
+.portal-main h2 {
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.portal-main h3 {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+/* Portal shrink guards: koi wide child poori column ko screen se bahar
+   nahi dhakel sakta. */
+@layer components {
+  :where(.portal-main) .grid:not([class*="grid-cols-"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :where(.portal-main) :where(.grid, .flex) > * {
+    min-width: 0;
+  }
+}
+
+.ndugu-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ndugu-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---- One-line rule: button / tab / table header ka text kabhi do
+   lines mein nahi tootta; phone par font ek notch chhota ho jata hai. */
+button, summary, [role="tab"], th {
+  white-space: nowrap;
+}
+.font-urdu {
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  .portal-main .flex > button,
+  .portal-main .flex > a {
+    font-size: 13px;
+  }
+}
+
+/* ---- Scroll reveal — ORIGINAL down-only 0% design ----
+   Block HIDDEN start hota hai (0% visible, variant ke offset ke saath):
+   kabhi pehle visible ho kar vanish nahi hota. ENTER observer (root
+   bottom −8%) scroll DOWN par .is-visible jodta hai aur glide hidden
+   state se chalta hai; scroll UP par .is-shown — block bas waisa ka
+   waisa dikhta hai, koi animation nahi. EXIT observer (root ±100%
+   expanded) block ko sirf tab reset karta hai jab wo poori ek screen
+   door ho — taake rukne par on/off strobing kabhi na ho. */
+@keyframes agc-reveal-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes agc-reveal-left {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes agc-reveal-right {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes agc-reveal-zoom {
+  from { opacity: 0; transform: scale(0.97) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+}
+.reveal-left { transform: translateX(-16px); }
+.reveal-right { transform: translateX(16px); }
+.reveal-zoom { transform: scale(0.97) translateY(8px); }
+.reveal.is-shown {
+  opacity: 1;
+  transform: none;
+}
+.reveal.is-visible {
+  animation: agc-reveal-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.reveal-left.is-visible { animation-name: agc-reveal-left; }
+.reveal-right.is-visible { animation-name: agc-reveal-right; }
+.reveal-zoom.is-visible { animation-name: agc-reveal-zoom; }
+
+/* Phones: reveal sirf short opacity fade — koi transform repaint nahi,
+   is liye scroll atak-atak nahi hota; endless loops band. */
+@media (max-width: 767px) {
+  .reveal, .reveal-left, .reveal-right, .reveal-zoom {
+    transform: none;
+  }
+  .reveal.is-visible {
+    animation-name: agc-fade-in;
+    animation-duration: 0.5s;
+  }
+  .anim-float, .gold-strip {
+    animation: none;
+  }
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+}
+.font-urdu {
+  font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif;
+  line-height: 2.1;
+  letter-spacing: 0;
+}
+
+.btn-premium {
+  transition: transform 0.22s cubic-bezier(0.22, 0.8, 0.32, 1), box-shadow 0.25s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.btn-premium:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(20, 83, 45, 0.28);
+}
+.btn-premium:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.anim-card {
+  transition: transform 0.25s cubic-bezier(0.22, 0.8, 0.32, 1), box-shadow 0.25s ease;
+}
+.anim-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 32px rgba(20, 83, 45, 0.16);
+}
+button, a {
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+img {
+  transition: opacity 0.3s ease;
+}
+
+.img-zoom {
+  overflow: hidden;
+}
+.img-zoom img {
+  transition: transform 0.7s cubic-bezier(0.22, 0.8, 0.32, 1), opacity 0.3s ease;
+}
+.img-zoom:hover img {
+  transform: scale(1.07);
+}
+
+input, select, textarea {
+  transition: border-color 0.2s ease, box-shadow 0.25s ease;
+}
+input:focus, select:focus, textarea:focus {
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
+  outline: none;
+}
+
+h1, h2 {
+  letter-spacing: -0.02em;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .anim-page,.anim-menu,.menu-stagger > *,.anim-float,.gold-strip,.anim-hero-img,.reveal.is-visible { animation:none; }
-  .anim-card,.btn-premium,.img-zoom img { transition:none; transform:none; }
-  html { scroll-behavior:auto; }
+  .anim-page, .anim-fade, .anim-slide, .anim-pop, .anim-hero-img, .anim-stagger > *, .anim-menu, .anim-drawer, .menu-stagger > *, .anim-float, .gold-strip { animation: none; }
+  .reveal { opacity: 1; transform: none; }
+  .reveal.is-visible { animation: none; }
+  .anim-card, .anim-card:hover, .btn-premium, .btn-premium:hover, .btn-premium:active, .img-zoom img, .img-zoom:hover img { transition: none; transform: none; }
+  html { scroll-behavior: auto; }
 }

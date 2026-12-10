@@ -7,6 +7,32 @@ import Order from "@/models/Order";
 import Delivery from "@/models/Delivery";
 import Notification from "@/models/Notification";
 
+// GET /api/bids — farmer: apni listings par aayi hui bids (pending
+// pehle); buyer: apni lagayi hui bids. Portal ke Live Bids section
+// ke liye (original preview ke Farmer dashboard jaisa).
+export async function GET() {
+  await connectDB();
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ error: "Login lazmi hai." }, { status: 401 });
+  if (session.role === "farmer") {
+    const myListings = await Listing.find({ seller: session.sub }).select("_id").lean();
+    const bids = await Bid.find({ listing: { $in: myListings.map((l) => l._id) } })
+      .populate("listing", "crop city quantityKg")
+      .populate("buyer", "name city rating")
+      .sort({ createdAt: -1 })
+      .lean();
+    return NextResponse.json({ bids });
+  }
+  if (session.role === "buyer") {
+    const bids = await Bid.find({ buyer: session.sub })
+      .populate("listing", "crop city quantityKg")
+      .sort({ createdAt: -1 })
+      .lean();
+    return NextResponse.json({ bids });
+  }
+  return NextResponse.json({ bids: [] });
+}
+
 // POST /api/bids — buyer places a bid. Urgent Sale: agar bid total
 // auto-accept price ko poora kare to order foran ban jata hai.
 export async function POST(req) {

@@ -1,42 +1,107 @@
-// Buyer portal — Marketplace, AI Assistant, My Orders, Favourites.
+// Buyer portal — ORIGINAL preview wala: Marketplace (Products heading
+// + category circles + search + Urgent toggle + clean cards), AI
+// Assistant, My Orders, Transport & Loaders, Delivery Tracking.
 // Fully English (Urdu sirf Farmer dashboard mein hai).
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import AiAssistant from "@/components/AiAssistant";
 import OrderCard from "@/components/OrderCard";
 import CropCard from "@/components/CropCard";
+import CategoryCircles from "@/components/CategoryCircles";
+import Reveal from "@/components/Reveal";
 
 const NAV = [
-  { href: "/buyer/dashboard", label: "Marketplace", icon: "▦" },
-  { href: "/buyer/dashboard#ai", label: "AI Assistant", icon: "✦" },
-  { href: "/buyer/dashboard#orders", label: "My Orders", icon: "🧾" },
+  { href: "/buyer/dashboard", label: "Marketplace", icon: "cart" },
+  { href: "/buyer/dashboard#ai", label: "AI Assistant", icon: "spark" },
+  { href: "/buyer/dashboard#orders", label: "My Orders", icon: "receipt" },
+  { href: "/buyer/dashboard#transport", label: "Transport & Loaders", icon: "inbox" },
+  { href: "/buyer/dashboard#tracking", label: "Delivery Tracking", icon: "truck" },
 ];
+
+const STEP_LABEL = { available: "Waiting for Loader", accepted: "Accepted", picked_up: "Picked Up", on_the_way: "On The Way", delivered: "Delivered" };
 
 export default function BuyerDashboard() {
   const router = useRouter();
   const [me, setMe] = useState(null);
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
+  const [category, setCategory] = useState("All");
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [search, setSearch] = useState("");
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
     fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || []));
     fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
+    fetch("/api/deliveries").then((r) => r.json()).then((d) => setDeliveries(d.deliveries || [])).catch(() => {});
   }, []);
+  const counts = useMemo(() => {
+    const c = { All: listings.length };
+    for (const l of listings) c[l.category] = (c[l.category] || 0) + 1;
+    return c;
+  }, [listings]);
   if (!me) return <p className="p-6 text-sm">Loading your portal…</p>;
+  const shown = listings.filter((l) =>
+    (category === "All" || l.category === category) &&
+    (!urgentOnly || l.urgent) &&
+    (!search || l.crop.toLowerCase().includes(search.toLowerCase()) || l.city.toLowerCase().includes(search.toLowerCase()))
+  );
+  const myOrderIds = new Set(orders.map((o) => o._id));
+  const myDeliveries = deliveries.filter((d) => d.order && myOrderIds.has(d.order));
   return (
-    <PortalShell user={me} nav={NAV} onLogout={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); router.push("/"); router.refresh(); }}>
-      <h2 className="font-extrabold text-[#14532d]">Marketplace</h2>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {listings.slice(0, 6).map((l) => <CropCard key={l._id} listing={l} />)}
+    <PortalShell user={me} nav={NAV} title="Marketplace" onLogout={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); router.push("/"); router.refresh(); }}>
+      <h2 className="text-2xl font-extrabold text-[#1a2e1a]">Products</h2>
+      <p className="text-sm text-[#5f7161]">Fresh crops, direct from farmers — live stock.</p>
+      <div className="mt-4"><CategoryCircles active={category} onPick={setCategory} counts={counts} /></div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search crop or city…" aria-label="Search crops" className="w-full max-w-sm rounded-full border border-[#dce8d2] px-4 py-2 text-sm" />
+        <button type="button" onClick={() => setUrgentOnly((u) => !u)} aria-pressed={urgentOnly} className={`rounded-full px-4 py-2 text-sm font-bold ${urgentOnly ? "bg-[#b91c1c] text-white" : "bg-[#fef2f2] text-[#b91c1c]"}`}>Urgent Sales</button>
       </div>
-      <div id="ai" className="mt-8"><AiAssistant /></div>
-      <h3 id="orders" className="mt-8 font-extrabold">My Orders</h3>
-      <div className="mt-2 space-y-2">
-        {orders.map((o) => <OrderCard key={o._id} order={o} />)}
-        {!orders.length && <p className="text-sm text-[#5f7161]">No orders yet.</p>}
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 3) * 90}><CropCard listing={l} /></Reveal>))}
       </div>
+      {!shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
+
+      <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant /></div>
+
+      <section id="orders" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">My Orders</h2>
+        <div className="mt-3 space-y-3">
+          {orders.map((o) => <OrderCard key={o._id} order={o} />)}
+          {!orders.length && <p className="text-sm text-[#5f7161]">No orders yet.</p>}
+        </div>
+      </section>
+
+      <section id="transport" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Transport &amp; Loaders</h2>
+        <div className="mt-2 space-y-2">
+          {myDeliveries.map((d) => (
+            <div key={d._id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e8ece5] p-4">
+              <div className="text-sm">
+                <p className="font-bold">{d.crop} · {d.quantityKg.toLocaleString()} kg</p>
+                <p className="text-[#5f7161]">Pickup: {d.pickupAddress || d.fromCity} → Deliver: {d.deliveryAddress || d.toCity}</p>
+              </div>
+              <span className="rounded-full bg-[#f0fdf4] px-3 py-1 text-xs font-bold text-[#166534]">{STEP_LABEL[d.status] || d.status}</span>
+            </div>
+          ))}
+          {!myDeliveries.length && <p className="text-sm text-[#5f7161]">No transport yet — your deliveries will appear here after you order.</p>}
+        </div>
+      </section>
+
+      <section id="tracking" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Delivery Tracking</h2>
+        <div className="mt-2 space-y-2">
+          {myDeliveries.map((d) => (
+            <p key={d._id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
+              <span className="font-semibold">{d.crop} · {d.quantityKg.toLocaleString()} kg</span>
+              <span className="font-bold text-[#14532d]">{STEP_LABEL[d.status] || d.status}{d.currentLocation ? ` · 📍 ${d.currentLocation}` : ""}</span>
+            </p>
+          ))}
+          {!myDeliveries.length && <p className="text-sm text-[#5f7161]">Nothing in delivery right now.</p>}
+        </div>
+      </section>
     </PortalShell>
   );
 }

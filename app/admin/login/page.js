@@ -1,22 +1,27 @@
 // HIDDEN Admin login — /admin/login kisi public page se LINKED nahi
 // hai. Sirf direct URL se khulta hai; role "admin" fixed hai.
+// Design wahi single fixed one-screen login hai (photo backdrop +
+// card ke andar Admin photo header).
 import Image from "next/image";
-import LeafLogo from "@/components/LeafLogo";
+import Link from "next/link";
 import LoginForm from "@/components/LoginForm";
 
 export const metadata = { title: "Admin Login — AgriConnect" };
 
 export default function AdminLoginPage() {
   return (
-    <main className="relative grid min-h-screen place-items-center px-4 py-10">
-      <Image src="/images/login-hero.jpg" alt="" fill priority className="anim-hero-img -z-10 object-cover" />
-      <div className="absolute inset-0 -z-10 bg-[#0b3d20]/70" aria-hidden="true" />
-      <div className="anim-page w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-        <div className="mb-4 flex flex-col items-center gap-2 text-center">
-          <LeafLogo />
-          <h1 className="text-xl font-extrabold text-[#14532d]">Admin Login</h1>
+    <main className="fixed inset-0 z-[60] overflow-hidden bg-[#0b3d20]">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <Image src="/images/login-hero.jpg" alt="" fill priority className="object-cover" />
+        <div className="absolute inset-0 bg-[#0b3d20]/70" />
+      </div>
+      <div className="relative flex h-full flex-col items-center justify-center px-3 py-3">
+        <div className="anim-page w-full max-w-md overflow-hidden rounded-3xl border border-[#e3edd8] bg-white shadow-[0_28px_64px_rgba(0,0,0,0.45)]">
+          <LoginForm fixedRole="admin" />
+          <div className="border-t border-[#eef3e6] px-4 py-3 text-center text-[13px] sm:px-5">
+            <Link href="/" className="py-1 font-medium text-neutral-500 transition-colors hover:text-[#14532d]">← Back to Home</Link>
+          </div>
         </div>
-        <LoginForm fixedRole="admin" />
       </div>
     </main>
   );

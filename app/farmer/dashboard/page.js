@@ -1,17 +1,32 @@
-// Farmer portal — simple & clean: welcome, 4 stat cards, weather line,
-// bara Add Crop button, pending bids, latest crops. (Urdu sirf yahan,
-// halki si — baaki portals fully English.)
+// Farmer portal — ORIGINAL preview wala simple & clean dashboard:
+// welcome + halki Urdu line, 4 stat cards (hint + Urdu ke saath), ek
+// slim weather line, bara Add Crop button, waiting bids, latest crops,
+// quick-link pills — aur neeche My Listings (category circles ke
+// saath), Live Bids, Orders & Payments, Warehouses, Delivery Tracking,
+// Earnings aur Farmer AI Assistant sections.
+// (Urdu sirf yahan, halki si — baaki portals fully English.)
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
+import CropCard from "@/components/CropCard";
+import CategoryCircles from "@/components/CategoryCircles";
+import OrderCard from "@/components/OrderCard";
+import AiAssistant from "@/components/AiAssistant";
+import { fmt } from "@/lib/format";
 
 const NAV = [
-  { href: "/farmer/dashboard", label: "Dashboard", icon: "⌂", urdu: "ڈیش بورڈ" },
-  { href: "/farmer/dashboard#add", label: "Add Crop", icon: "+", urdu: "فصل شامل کریں" },
-  { href: "/marketplace", label: "Marketplace", icon: "▦" },
-  { href: "/farmer/dashboard#orders", label: "Orders & Payments", icon: "₨", urdu: "آرڈر اور ادائیگی" },
+  { href: "/farmer/dashboard", label: "Dashboard", icon: "grid", urdu: "ڈیش بورڈ" },
+  { href: "/farmer/dashboard#listings", label: "My Listings", icon: "sprout", urdu: "میری فصلیں" },
+  { href: "/farmer/dashboard#add", label: "Add New Crop", icon: "plus", urdu: "نئی فصل شامل کریں" },
+  { href: "/farmer/dashboard#bids", label: "Live Bids", icon: "tag", urdu: "لائیو بولیاں" },
+  { href: "/farmer/dashboard#orders", label: "Orders & Payments", icon: "receipt", urdu: "آرڈرز اور ادائیگی" },
+  { href: "/farmer/dashboard#warehouses", label: "Warehouse Booking", icon: "warehouse", urdu: "گودام کی بکنگ" },
+  { href: "/farmer/dashboard#deliveries", label: "Delivery Tracking", icon: "truck", urdu: "ڈیلیوری کی صورتحال" },
+  { href: "/farmer/dashboard#earnings", label: "Earnings & My Card", icon: "chart", urdu: "کمائی اور میرا کارڈ" },
+  { href: "/farmer/dashboard#assistant", label: "AI Assistant", icon: "spark", urdu: "اے آئی اسسٹنٹ" },
 ];
 
 export default function FarmerDashboard() {
@@ -19,35 +34,109 @@ export default function FarmerDashboard() {
   const [me, setMe] = useState(null);
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [bids, setBids] = useState([]);
+  const [weather, setWeather] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [category, setCategory] = useState("All");
   const [form, setForm] = useState({ crop: "", category: "Wheat", quantityKg: "", pricePerKg: "", city: "", freshness: 95, urgent: false, autoAcceptTotal: "" });
   const [msg, setMsg] = useState("");
+  const loadListings = () => fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || [])).catch(() => {});
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
-    fetch("/api/listings").then((r) => r.json()).then((d) => setListings((d.listings || [])));
+    loadListings();
     fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
+    fetch("/api/bids").then((r) => r.json()).then((d) => setBids(d.bids || [])).catch(() => {});
+    fetch("/api/weather").then((r) => r.json()).then((d) => setWeather(d.alerts || [])).catch(() => {});
+    fetch("/api/warehouses").then((r) => r.json()).then((d) => setWarehouses(d.warehouses || [])).catch(() => {});
   }, []);
   if (!me) return <p className="p-6 text-sm">Loading your portal…</p>;
   const mine = listings.filter((l) => l.seller?._id === me._id || l.seller === me._id);
-  const earned = orders.filter((o) => o.paymentStatus === "released").reduce((s, o) => s + o.totalAmount, 0);
+  const activeListings = mine.filter((l) => l.status === "active");
+  const pendingBids = bids.filter((b) => b.status === "pending");
+  const myOrders = orders.filter((o) => o.seller === me._id || o.seller?._id === me._id);
+  const activeOrders = myOrders.filter((o) => o.status === "confirmed");
+  const completedSales = myOrders.filter((o) => o.paymentStatus === "released");
+  const moneyEarned = completedSales.reduce((s, o) => s + o.totalAmount, 0);
+  const moneyHeld = myOrders.filter((o) => o.paymentStatus === "held").reduce((s, o) => s + o.totalAmount, 0);
+  const counts = { All: mine.length };
+  for (const l of mine) counts[l.category] = (counts[l.category] || 0) + 1;
+  const shownMine = category === "All" ? mine : mine.filter((l) => l.category === category);
+  const w0 = weather[0];
+  const tone = w0?.severity === "danger" ? "border-[#fecaca] bg-[#fef2f2] text-[#991b1b]" : w0?.severity === "warning" ? "border-[#fde68a] bg-[#fffbeb] text-[#92400e]" : "border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af]";
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   async function addCrop(e) {
     e.preventDefault();
     const body = { ...form, quantityKg: Number(form.quantityKg), pricePerKg: Number(form.pricePerKg), autoAcceptTotal: form.urgent && form.autoAcceptTotal ? Number(form.autoAcceptTotal) : null, city: form.city || me.city };
     const res = await fetch("/api/listings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setMsg(res.ok ? "Crop live ho gayi — Marketplace mein dikh rahi hai!" : "Crop save nahi hui, dobara try karein.");
-    if (res.ok) fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || []));
+    if (res.ok) loadListings();
   }
   return (
-    <PortalShell user={me} nav={NAV} onLogout={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); router.push("/"); router.refresh(); }}>
-      <h2 className="font-extrabold text-[#14532d]">Welcome, {me.name} <span className="font-urdu text-sm font-normal text-[#5f7161]">— خوش آمدید، اپنی فصل یہاں سے بیچیں</span></h2>
+    <PortalShell user={me} nav={NAV} title="Dashboard" onLogout={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); router.push("/"); router.refresh(); }}>
+      <h2 className="font-extrabold text-[#14532d]">Welcome, {me.name}</h2>
+      <p className="font-urdu mt-0.5 text-left text-[13px] leading-[1.9] text-[#3f6212]">خوش آمدید — اپنی فصل یہاں سے بیچیں، بولیاں دیکھیں اور کمائی گنیں۔</p>
+
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="My Crops for Sale" value={mine.length} urdu="میری فصلیں" />
-        <StatCard label="Orders" value={orders.length} urdu="آرڈر" />
-        <StatCard label="In Delivery" value={orders.filter((o) => o.status === "confirmed").length} />
-        <StatCard label="Money Earned" value={`Rs. ${earned.toLocaleString()}`} urdu="کمائی" />
+        <StatCard label="My Crops for Sale" value={activeListings.length} hint="Live on the Marketplace" urdu="فروخت کے لیے فصلیں" />
+        <StatCard label="New Bids" value={pendingBids.length} hint="Waiting for your answer" urdu="نئی بولیاں" />
+        <StatCard label="Orders in Delivery" value={activeOrders.length} hint="Sold, on the way" urdu="بکے ہوئے آرڈرز" />
+        <StatCard label="Money Earned" value={fmt(moneyEarned)} hint={`${completedSales.length} completed sale(s)`} urdu="کل کمائی" />
       </div>
-      <form id="add" onSubmit={addCrop} className="mt-6 space-y-3 rounded-3xl border border-[#e8ece5] p-5">
-        <h3 className="font-extrabold">Add Crop <span className="font-urdu text-xs font-normal text-[#5f7161]">نئی فصل شامل کریں</span></h3>
+
+      {w0 && (
+        <p className={`mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[13px] font-semibold ${tone}`} role="note">
+          <span aria-hidden="true">☁</span>
+          <span className="min-w-0 truncate">Weather: {w0.title}{weather.length > 1 ? ` (+${weather.length - 1} more)` : ""}</span>
+        </p>
+      )}
+
+      <Link href="#add" className="btn-premium mt-4 block rounded-full bg-[#14532d] py-3.5 text-center text-base font-bold text-white">
+        + Add Crop — نئی فصل شامل کریں
+      </Link>
+
+      {pendingBids.length > 0 && (
+        <section className="mt-6">
+          <h3 className="font-extrabold">Waiting Bids <span className="font-urdu text-xs font-normal text-[#5f7161]">آپ کے جواب کی منتظر بولیاں</span></h3>
+          <div className="mt-2 space-y-2">
+            {pendingBids.slice(0, 2).map((b) => (
+              <p key={b._id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
+                <span className="font-semibold">{b.listing?.crop} — {b.buyer?.name || "Buyer"} ki boli</span>
+                <span className="font-bold text-[#14532d]">{fmt(b.amountPerKg)}/kg · Total {fmt(b.totalAmount)}</span>
+              </p>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="mt-6">
+        <h3 className="font-extrabold">My Latest Crops</h3>
+        <div className="mt-2 space-y-2">
+          {mine.slice(0, 3).map((l) => (
+            <p key={l._id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
+              <span className="font-semibold">{l.crop} · {l.quantityKg.toLocaleString()} kg</span>
+              <span className="font-bold text-[#14532d]">Rs. {l.pricePerKg}/kg · {l.status}</span>
+            </p>
+          ))}
+          {!mine.length && <p className="text-sm text-[#5f7161]">Abhi koi crop nahi — neeche se pehli crop add karein.</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link href="#orders" className="rounded-full border border-[#dce8d2] px-4 py-2 text-[13px] font-bold text-[#14532d]">Orders &amp; Payments</Link>
+          <Link href="#deliveries" className="rounded-full border border-[#dce8d2] px-4 py-2 text-[13px] font-bold text-[#14532d]">Delivery Tracking</Link>
+          <Link href="#warehouses" className="rounded-full border border-[#dce8d2] px-4 py-2 text-[13px] font-bold text-[#14532d]">Book a Warehouse</Link>
+        </div>
+      </section>
+
+      <section id="listings" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">My Listings</h2>
+        <div className="mt-3"><CategoryCircles active={category} onPick={setCategory} counts={counts} /></div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {shownMine.map((l) => <CropCard key={l._id} listing={l} />)}
+        </div>
+        {!shownMine.length && <p className="mt-3 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
+      </section>
+
+      <form id="add" onSubmit={addCrop} className="mt-10 scroll-mt-24 space-y-3 rounded-3xl border border-[#e8ece5] p-5">
+        <h3 className="font-extrabold">Add New Crop <span className="font-urdu text-xs font-normal text-[#5f7161]">نئی فصل شامل کریں</span></h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <input required value={form.crop} onChange={set("crop")} placeholder="Crop name (e.g. Wheat)" aria-label="Crop name" className="rounded-xl border px-4 py-2.5 text-sm" />
           <select value={form.category} onChange={set("category")} aria-label="Category" className="rounded-xl border px-4 py-2.5 text-sm">
@@ -63,10 +152,67 @@ export default function FarmerDashboard() {
         {msg && <p role="status" className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-sm font-semibold text-[#166534]">{msg}</p>}
         <button type="submit" className="btn-premium w-full rounded-full bg-[#14532d] py-3 text-base font-bold text-white">+ Add Crop — Live Karein</button>
       </form>
-      <h3 className="mt-6 font-extrabold">My Latest Crops</h3>
-      <div className="mt-2 space-y-2">
-        {mine.slice(0, 5).map((l) => <p key={l._id} className="flex justify-between rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm"><span className="font-semibold">{l.crop} · {l.quantityKg.toLocaleString()} kg</span><span className="font-bold text-[#14532d]">Rs. {l.pricePerKg}/kg · {l.status}</span></p>)}
-        {!mine.length && <p className="text-sm text-[#5f7161]">Abhi koi crop nahi — upar se pehli crop add karein.</p>}
+
+      <section id="bids" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Live Bids</h2>
+        <div className="mt-2 space-y-2">
+          {bids.map((b) => (
+            <p key={b._id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
+              <span className="font-semibold">{b.listing?.crop} — {b.buyer?.name || "Buyer"} · {b.status}</span>
+              <span className="font-bold text-[#14532d]">{fmt(b.amountPerKg)}/kg · Total {fmt(b.totalAmount)}</span>
+            </p>
+          ))}
+          {!bids.length && <p className="text-sm text-[#5f7161]">Abhi koi boli nahi aayi.</p>}
+        </div>
+      </section>
+
+      <section id="orders" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Orders &amp; Payments</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <StatCard label="Payment Held" value={fmt(moneyHeld)} hint="Held safely until delivery" urdu="ڈیلیوری تک محفوظ" />
+          <StatCard label="Total Earned" value={fmt(moneyEarned)} hint="Released after deliveries" urdu="کل کمائی" />
+        </div>
+        <div className="mt-3 space-y-3">
+          {myOrders.map((o) => <OrderCard key={o._id} order={o} />)}
+          {!myOrders.length && <p className="text-sm text-[#5f7161]">Abhi koi order nahi hai.</p>}
+        </div>
+      </section>
+
+      <section id="warehouses" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Warehouses</h2>
+        <div className="mt-2 space-y-2">
+          {warehouses.map((w) => (
+            <p key={w._id} className="rounded-xl border border-[#e8ece5] px-3 py-2 text-sm"><b>{w.name}</b> · {w.city} · {w.address} · Capacity {w.capacityKg.toLocaleString()} kg</p>
+          ))}
+          {!warehouses.length && <p className="text-sm text-[#5f7161]">Abhi koi warehouse available nahi hai.</p>}
+        </div>
+      </section>
+
+      <section id="deliveries" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Delivery Tracking</h2>
+        <div className="mt-2 space-y-2">
+          {myOrders.map((o) => (
+            <p key={o._id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
+              <span className="font-semibold">{o.crop} · {o.quantityKg.toLocaleString()} kg</span>
+              <span className="font-bold text-[#14532d]">{o.status} · payment {o.paymentStatus}</span>
+            </p>
+          ))}
+          {!myOrders.length && <p className="text-sm text-[#5f7161]">Abhi koi delivery nahi hai.</p>}
+        </div>
+      </section>
+
+      <section id="earnings" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Earnings &amp; My Card</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard label="Total Earned" value={fmt(moneyEarned)} hint="Payments released to you" urdu="کل کمائی" />
+          <StatCard label="Completed Sales" value={completedSales.length} urdu="مکمل فروخت" />
+          <StatCard label="Active Listings" value={activeListings.length} urdu="لائیو فصلیں" />
+          <StatCard label="Payment Held" value={fmt(moneyHeld)} hint="Releases on delivery" />
+        </div>
+      </section>
+
+      <div id="assistant" className="mt-10 scroll-mt-24">
+        <AiAssistant audience="farmer" />
       </div>
     </PortalShell>
   );

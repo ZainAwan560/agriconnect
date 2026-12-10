@@ -1,9 +1,13 @@
 "use client";
-// THE single login page ka form — Login button ke NEECHE black role
-// links hain ("Login as Farmer", "Login as Customer / Buyer", ...):
-// kisi link par tap karne se sirf selected role badalta hai, page nahi
-// badalta. Register bhi yahi form hai (mode="register", role form ke
-// andar dropdown se chuna jata hai).
+// THE single login page ka form — ORIGINAL preview design:
+//  • Card ke upar PHOTO HEADER (fixed height): role badalne par sirf
+//    photo, tagline aur role naam badalta hai — kuch move nahi hota.
+//    Header mein LeafLogo (safed pill mein), heading, tagline, Urdu line.
+//  • Label wale fields (Email Address / Password), green Login button.
+//  • Login button ke NEECHE black role links ("Login as Farmer", ...)
+//    — tap karne se sirf selected role badalta hai, page nahi.
+//  • Register bhi yahi form hai (mode="register", role form ke andar
+//    dropdown se).
 //
 // PROPER AUTHENTICATION: koi empty-field / demo login NAHI hai.
 //  - Pehle Register (name, Gmail, password, role) — password server par
@@ -13,7 +17,9 @@
 //  - Admin is form mein kabhi public show nahi hota — hidden
 //    /admin/login alag hai (fixedRole="admin").
 import { useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
+import LeafLogo from "./LeafLogo";
 
 const ROLES = [
   { slug: "farmer", label: "Farmer", link: "Login as Farmer" },
@@ -22,6 +28,14 @@ const ROLES = [
   { slug: "loader", label: "Loader", link: "Login as Loader" },
 ];
 const DASH = { farmer: "/farmer/dashboard", buyer: "/buyer/dashboard", loader: "/loader/dashboard", warehouse: "/warehouse/dashboard", admin: "/admin/dashboard" };
+// Role photo headers — original ROLE_LOGIN_CONFIGS jaisi photos/taglines.
+const HEADERS = {
+  farmer: { title: "Farmer", img: "/images/login-farmer.jpg", imgAlt: "A smiling farmer standing in a lush green crop field", tagline: "Sell your crops at the best price", urdu: "اپنی فصل بہترین قیمت پر بیچیں" },
+  buyer: { title: "Buyer", img: "/images/login-buyer.webp", imgAlt: "A busy vegetable market with fresh produce in Pakistan", tagline: "Buy fresh crops directly from farmers", urdu: "کسان سے براہِ راست تازہ فصل خریدیں" },
+  loader: { title: "Loader", img: "/images/login-tractor.jpg", imgAlt: "A tractor in a lush green farm field at sunset, ready for farm transport work", tagline: "Deliver crops, earn on every trip", urdu: "فصل پہنچائیں اور ہر سفر پر کمائیں" },
+  warehouse: { title: "Warehouse Manager", img: "/images/warehouse.webp", imgAlt: "A large modern crop storage warehouse", tagline: "Safe storage, clear stock, no confusion", urdu: "محفوظ ذخیرہ، صاف اسٹاک، کوئی الجھن نہیں" },
+  admin: { title: "Admin", img: "/images/login-hero.jpg", imgAlt: "A farmer planting rice seedlings in a green paddy field at sunset", tagline: "The whole system, in one place", urdu: "" },
+};
 
 export default function LoginForm({ initialRole = "farmer", initialMode = "login", fixedRole = null }) {
   const router = useRouter();
@@ -36,7 +50,7 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
   async function submit(e) {
     e.preventDefault(); setError(""); setNotice("");
     if (mode === "login" && (!form.email.trim() || !form.password)) {
-      setError("Email aur password dono lazmi hain — khali fields se login nahi hota. Pehle Register karein, phir usi email aur password se Login karein.");
+      setError("Please enter the email you registered with, and your password. New here? First Register, then Login with the same email and password.");
       return;
     }
     if (mode === "register" && form.password.length < 6) {
@@ -53,7 +67,7 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
       if (mode === "register") {
         // Register par login NAHI hota — ab usi email + password se Login.
         setMode("login");
-        setNotice(d.message || "Account ban gaya — ab usi email aur password se Login karein.");
+        setNotice(d.message || "Account created. You can now login below with your email and password.");
         return;
       }
       router.push(DASH[d.user.role] || "/");
@@ -65,45 +79,94 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
     }
   }
 
-  const roleLabel = fixedRole === "admin" ? "Admin" : ROLES.find((r) => r.slug === role)?.label || "Farmer";
+  const head = HEADERS[role] || HEADERS.farmer;
+  const roleLabel = head.title;
 
   return (
-    <form onSubmit={submit} className="space-y-3">
-      {mode === "register" && (<>
-        <input required value={form.name} onChange={set("name")} placeholder="Full name" aria-label="Full name" className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Account type" className="w-full rounded-xl border px-4 py-2.5 text-sm">
-          {ROLES.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
-        </select>
-        <input value={form.phone} onChange={set("phone")} placeholder="Phone" aria-label="Phone" className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-        <input value={form.city} onChange={set("city")} placeholder="City" aria-label="City" className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-        <input value={form.address} onChange={set("address")} placeholder="Full address" aria-label="Full address" className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-      </>)}
-      <input required type="email" value={form.email} onChange={set("email")} placeholder="Email (Gmail)" aria-label="Email" autoComplete="email" className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-      <input required type="password" minLength={mode === "register" ? 6 : undefined} value={form.password} onChange={set("password")} placeholder="Password" aria-label="Password" autoComplete={mode === "register" ? "new-password" : "current-password"} className="w-full rounded-xl border px-4 py-2.5 text-sm" />
-      {error && <p role="alert" className="rounded-xl bg-[#fef2f2] px-3 py-2 text-sm font-semibold text-[#991b1b]">{error}</p>}
-      {notice && <p role="status" className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-sm font-semibold text-[#166534]">{notice}</p>}
-      <button type="submit" disabled={busy} className="btn-premium w-full rounded-full bg-[#14532d] py-3 font-bold text-white disabled:opacity-60">
-        {busy ? "Please wait…" : mode === "login" ? `Login as ${roleLabel}` : "Register"}
-      </button>
-      {!fixedRole && mode === "login" && (
-        <nav aria-label="Choose how to log in" className="grid gap-0 border-t border-[#eef3e6] pt-1.5">
-          {ROLES.map((r) => (
-            <button
-              key={r.slug}
-              type="button"
-              onClick={() => { setRole(r.slug); setError(""); setNotice(""); }}
-              aria-current={role === r.slug ? "true" : undefined}
-              className={`w-full whitespace-nowrap py-1 text-center text-[13px] font-semibold leading-tight text-black underline-offset-4 transition-colors hover:text-[#14532d] hover:underline ${role === r.slug ? "underline decoration-[#16a34a] decoration-2" : ""}`}
-            >
-              {r.link}
-            </button>
-          ))}
-        </nav>
-      )}
-      <p className="text-center text-[13px] text-[#334155]">
-        {mode === "login" ? (<>Don&apos;t have an account? <button type="button" onClick={() => { setMode("register"); setError(""); setNotice(""); }} className="font-bold text-[#14532d]">First Register, then Login</button></>)
-          : (<>Already have an account? <button type="button" onClick={() => { setMode("login"); setError(""); setNotice(""); }} className="font-bold text-[#14532d]">Login</button></>)}
-      </p>
-    </form>
+    <div>
+      {/* Fixed-height photo header: role switch par sirf photo /
+          tagline / role naam badalta hai — layout bilkul nahi hilta. */}
+      <div className={`relative shrink-0 ${mode === "login" ? "h-[112px]" : "h-[84px]"}`}>
+        <Image src={head.img} alt={head.imgAlt} fill priority className="object-cover" sizes="(max-width:480px) 100vw, 448px" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0b3d20]/90 via-[#0b3d20]/40 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 px-4 pb-2.5">
+          <div className="flex items-center justify-center gap-2.5">
+            <span className="shrink-0 rounded-2xl bg-white/95 px-2.5 py-1"><LeafLogo /></span>
+            <span className="min-w-0">
+              <span className="block text-lg font-extrabold leading-tight tracking-tight text-white">{mode === "login" ? "Login to AgriConnect" : "Create your account"}</span>
+              <span className="block truncate text-xs font-medium text-[#dcfce7]">{mode === "login" ? head.tagline : "One simple registration — choose your role inside the form."}</span>
+            </span>
+          </div>
+          {mode === "login" && head.urdu && (
+            <span className="font-urdu mt-0.5 block text-center text-[12px] leading-[1.8] text-[#dcfce7]">{head.urdu}</span>
+          )}
+        </div>
+      </div>
+
+      <form onSubmit={submit} className="grid gap-2.5 px-4 py-3.5 sm:px-5">
+        {mode === "login" && (
+          <p className="text-center text-[13px] leading-5 text-[#5f7161]">
+            Logging in as <span className="font-bold text-[#14532d]">{roleLabel}</span>
+          </p>
+        )}
+        {mode === "register" && (<>
+          <label className="block text-sm font-semibold">
+            Full Name
+            <input required value={form.name} onChange={set("name")} placeholder="Your full name" aria-label="Full name" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+          </label>
+          <label className="block text-sm font-semibold">
+            Account Type
+            <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Account type" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner">
+              {ROLES.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
+            </select>
+          </label>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">
+              Phone
+              <input value={form.phone} onChange={set("phone")} placeholder="03xx xxxxxxx" aria-label="Phone" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+            </label>
+            <label className="block text-sm font-semibold">
+              City
+              <input value={form.city} onChange={set("city")} placeholder="Your city" aria-label="City" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+            </label>
+          </div>
+          <label className="block text-sm font-semibold">
+            Full Address
+            <input value={form.address} onChange={set("address")} placeholder="Street, area, city" aria-label="Full address" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+          </label>
+        </>)}
+        <label className="block text-sm font-semibold">
+          Email Address
+          <input required type="email" value={form.email} onChange={set("email")} placeholder="you@example.com" aria-label="Email" autoComplete="email" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-3.5 font-normal shadow-inner focus:border-[#16a34a]" />
+        </label>
+        <label className="block text-sm font-semibold">
+          Password
+          <input required type="password" minLength={mode === "register" ? 6 : undefined} value={form.password} onChange={set("password")} placeholder="Your password" aria-label="Password" autoComplete={mode === "register" ? "new-password" : "current-password"} className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-3.5 font-normal shadow-inner focus:border-[#16a34a]" />
+        </label>
+        {error && <p role="alert" className="rounded-xl bg-[#fee2e2] px-4 py-2.5 text-sm font-medium text-[#991b1b]">{error}</p>}
+        {notice && <p role="status" className="rounded-xl bg-[#f0fdf4] px-4 py-2.5 text-sm font-medium text-[#166534]">{notice}</p>}
+        <button type="submit" disabled={busy} className="btn-premium flex h-11 items-center justify-center rounded-full bg-[#16a34a] text-[15px] font-bold text-white shadow-lg transition-colors hover:bg-[#14532d] disabled:opacity-60">
+          {busy ? "Please wait…" : mode === "login" ? `Login as ${roleLabel}` : "Register"}
+        </button>
+        {!fixedRole && mode === "login" && (
+          <nav aria-label="Choose how to log in" className="grid gap-0 border-t border-[#eef3e6] pt-1.5">
+            {ROLES.map((r) => (
+              <button
+                key={r.slug}
+                type="button"
+                onClick={() => { setRole(r.slug); setError(""); setNotice(""); }}
+                aria-current={role === r.slug ? "true" : undefined}
+                className={`w-full whitespace-nowrap py-1 text-center text-[13px] font-semibold leading-tight text-black underline-offset-4 transition-colors hover:text-[#14532d] hover:underline ${role === r.slug ? "underline decoration-[#16a34a] decoration-2" : ""}`}
+              >
+                {r.link}
+              </button>
+            ))}
+          </nav>
+        )}
+        {!fixedRole && mode === "login" && (
+          <p className="text-center text-[11px] font-medium leading-snug text-[#5f7161]">Login with the <span className="font-bold text-[#14532d]">same email and password</span> you registered with — your {roleLabel} account opens only the {roleLabel} portal.</p>
+        )}
+      </form>
+    </div>
   );
 }
