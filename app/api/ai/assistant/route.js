@@ -302,6 +302,17 @@ const FUZZY_STOP = new Set([
   // "bare" (کے بارے میں = about) Barley se distance-2 par milta tha —
   // har "ke bare mein batao" wali baat ghalti se Barley ban sakti thi.
   "bare", "baare",
+  // Comprehension-check alfaz ("tum samajh gaye main kya keh raha
+  // hoon") kabhi fasal nahi hote: "raha" / "samajh" / "gaye" jaise
+  // alfaz fuzzy match mein kisi fasal (masalan Sugarcane ke kisi
+  // variant) se ja mil sakte the — ye hamesha stop rahen ge, aur
+  // comprehension-check ka apna alag handler bhi hai (neeche dekho).
+  "samajh", "samjh", "samjhe", "samjha", "gaye", "gaya", "gayee", "raha", "rahe", "rahi",
+  "hoon", "hun", "keh", "kehte", "understand", "understood", "saying", "mean", "meant",
+  // Urgent / kharab wali baat ke alfaz bhi fasal nahi hote.
+  "kharab", "jaldi", "urgent", "spoiling", "spoiled",
+  // "ugane" (اگانے = to grow) bhi sawal ka lafz hai, fasal ka naam nahi.
+  "ugane", "ugana", "ugaane", "ugayein", "bonaai", "bonai",
 ]);
 
 function findCrop(q, known) {
@@ -415,6 +426,94 @@ function vagueReply(lang) {
   return "Yes — what would you like to ask?";
 }
 
+// ---------- comprehension check ("tum samajh gaye…?") ----------
+// Ye fasal ka sawal NAHI hai: user sirf ye check kar raha hai ke
+// us ki baat samajh aayi ya nahi. Jawab ek chhoti, fitri tasdeeq
+// hai — kabhi koi crop answer nahi (Sugarcane kabhi invent nahi
+// hota, kyunke ye handler crop matching se PEHLE chalta hai aur
+// is ke alfaz FUZZY_STOP mein bhi hain).
+function isComprehensionCheck(qFlat) {
+  return /(samajh gaye|samajh gaya|samajh gayi|samajh aa gaya|samajh aa gayi|samjh gaye|samjh gaya|tum samajh|aap samajh|kya tum samajh|kya aap samajh|do you understand|did you understand|you understand|understand what i|understand me|سمجھ گئے|سمجھ گیا|سمجھ گئی)/.test(qFlat)
+    || (/(samajh|samjh|سمجھ)/.test(qFlat) && /(keh raha|keh rahi|kya keh|main kya|mein kya|بول رہا|کہہ رہا)/.test(qFlat));
+}
+
+function comprehensionReply(lang) {
+  if (lang === "ur") return "جی، میں سمجھ گیا — آپ جو بھی پوچھنا چاہتے ہیں، پوچھ لیں۔";
+  if (lang === "roman") return "Ji, main samajh gaya — aap jo bhi poochna chahte hain, pooch lein.";
+  return "Yes, I understand — please go ahead and ask whatever you would like.";
+}
+
+// ---------- season sawal ki pehchan ----------
+// "best time to grow <crop>", Roman Urdu "corn ugane ka best time
+// kya hai", "growing season", "kab boyein" — ye SAB season sawal
+// hain. Sirf lafz "season" dhoondna kaafi nahi tha: "ugane ka best
+// time" mein "season" hai hi nahi, is liye wo vague deflection ban
+// jata tha.
+function isSeasonQuestion(qFlat) {
+  return /(growing season|season|ugane|ugana|ugaane|ugayein|ugana hai|best time|kab bo|kab bona|bonaai|bonai|sowing|bowai|بوائی|اگنے|اگانے|سیزن|موسم.*بو)/.test(qFlat)
+    || (/(best time|acha waqt|behtareen waqt|munasib waqt)/.test(qFlat) && /(grow|uga|bo|kasht|grow karne|ugane)/.test(qFlat));
+}
+
+// ---------- urgent / kharab hoti fasal ----------
+// "tomato kharab ho raha hai jaldi bechna hai kya karoon" — ye
+// aam "bechna hai" wala sell sawal NAHI hai: fasal kharab ho rahi
+// hai aur jaldi bechni hai. Is ka jawab LIVE stock dekh kar Urgent
+// Sale ke hisaab se banta hai (HISSA 2 mein) — generic "Add New
+// Crop" template kabhi nahi.
+function isUrgentSpoilMessage(qFlat) {
+  const spoil = /(kharab|spoiling|spoiled|spoil|rotting|rot ho|gal raha|gal rahi|sarh raha|خراب|جلدی خراب)/.test(qFlat);
+  const hurry = /(jaldi|urgent|fori|fauri|فوری|جلدی)/.test(qFlat);
+  const sellWish = /(bechna|bech|bechna hai|sell|bik|bikna|فروخت|بیچنا)/.test(qFlat);
+  return (spoil && (hurry || sellWish)) || (hurry && sellWish && spoil) || (spoil && /(kya karoon|kya karun|kya karen|what should|کیا کروں)/.test(qFlat));
+}
+
+// ---------- how-to: fasal list karna ----------
+// "mujhe apni fasal list karni hai kaise karoon" ek HOW-TO sawal
+// hai — jawab TAREEQA hai (steps), maujooda crops ki list NAHI.
+function isListHowTo(qFlat) {
+  return /(list karni|list karna|list kaise|kaise list|list karoon|list karun|how to list|how do i list|how can i list|how to add.*crop|add new crop kaise|listing lagani|listing kaise|listing lagana|fasal list|اپنی فصل.*لسٹ|لسٹ کرنی|لسٹ کیسے|لسٹ کرنا)/.test(qFlat)
+    || (/(list|listing)/.test(qFlat) && /(kaise|karoon|karun|how|کیسے)/.test(qFlat));
+}
+
+function listCropGuideReply(lang) {
+  if (lang === "ur") return "اپنی فصل list کرنے کا طریقہ:\n1. Farmer portal کھولیں\n2. \"Add New Crop\" پر جائیں\n3. فصل کا نام لکھیں\n4. مقدار (quantity, kg میں) لکھیں\n5. قیمت فی kg (price) لکھیں\n6. شہر (city) لکھیں\n7. تازگی (freshness) منتخب کریں\n8. Submit / Publish دبائیں — آپ کی فصل فوراً Marketplace میں live ہو جائے گی اور buyers اسے دیکھ سکیں گے۔";
+  if (lang === "roman") return "Apni fasal list karne ka tareeqa:\n1. Farmer portal kholein\n2. \"Add New Crop\" par jayein\n3. Fasal ka naam likhein\n4. Quantity (kg mein) likhein\n5. Price per kg likhein\n6. City likhein\n7. Freshness select karein\n8. Submit / Publish dabayein — aap ki fasal foran Marketplace mein live ho jayegi aur buyers use dekh sakenge.";
+  return "How to list your crop:\n1. Open the Farmer portal\n2. Go to \"Add New Crop\"\n3. Enter the crop name\n4. Enter the quantity (in kg)\n5. Enter the price per kg\n6. Enter your city\n7. Set the freshness\n8. Tap Submit / Publish — your crop goes live in the Marketplace right away and buyers can see it.";
+}
+
+// ---------- how-to: kisi ko message karna (role-aware) ----------
+// "buyer ko message kaise karoon" — FARMER pooch raha hai, is liye
+// jawab Farmer-side ka hai: apne orders / bids se buyer ko kholo,
+// wahan chat kholo. Kabhi doosre role (Buyer) ke buying steps nahi.
+function isMessageHowTo(qFlat) {
+  return /(message kaise|message karna|message karoon|message karun|message bhejna|message bhejun|chat kaise|chat karna|ko message|کو پیغام|پیغام کیسے|بات چیت کیسے|message how|how to message|how do i message|how can i message|how to chat)/.test(qFlat)
+    || (/(message|chat|پیغام)/.test(qFlat) && /(kaise|karoon|karun|how|کیسے)/.test(qFlat));
+}
+
+function messageGuideReply(lang, role) {
+  if (role === "farmer") {
+    if (lang === "ur") return "Buyer کو message کرنے کا طریقہ (Farmer کی طرف سے):\n1. Farmer portal میں \"My Orders\" یا \"Live Bids\" کھولیں\n2. جس buyer سے بات کرنی ہے، اس کا order یا اس کی bid کھولیں — یا اپنی Connections میں سے اس buyer کو منتخب کریں\n3. وہاں \"Chat / Message\" کھولیں\n4. اپنا message لکھ کر Send دبائیں — buyer کو وہ فوراً مل جائے گا۔";
+    if (lang === "roman") return "Buyer ko message karne ka tareeqa (Farmer ki taraf se):\n1. Farmer portal mein \"My Orders\" ya \"Live Bids\" kholein\n2. Jis buyer se baat karni hai, us ka order ya us ki bid kholein — ya apni Connections mein se us buyer ko select karein\n3. Wahan \"Chat / Message\" kholein\n4. Apna message likh kar Send dabayein — buyer ko wo foran mil jayega.";
+    return "How to message a buyer (as a Farmer):\n1. In the Farmer portal, open \"My Orders\" or \"Live Bids\"\n2. Open the order or bid of the buyer you want to talk to — or pick that buyer from your Connections\n3. Open \"Chat / Message\" there\n4. Write your message and tap Send — the buyer receives it right away.";
+  }
+  if (role === "buyer") {
+    if (lang === "ur") return "Farmer کو message کرنے کا طریقہ (Buyer کی طرف سے):\n1. Buyer portal میں \"My Orders\" کھولیں\n2. جس farmer سے بات کرنی ہے، اس کا order کھولیں — یا Marketplace میں اس کی listing سے اسے منتخب کریں\n3. وہاں \"Chat / Message\" کھولیں\n4. اپنا message لکھ کر Send دبائیں۔";
+    if (lang === "roman") return "Farmer ko message karne ka tareeqa (Buyer ki taraf se):\n1. Buyer portal mein \"My Orders\" kholein\n2. Jis farmer se baat karni hai, us ka order kholein — ya Marketplace mein us ki listing se use select karein\n3. Wahan \"Chat / Message\" kholein\n4. Apna message likh kar Send dabayein.";
+    return "How to message a farmer (as a Buyer):\n1. In the Buyer portal, open \"My Orders\"\n2. Open the order of the farmer you want to talk to — or pick him from his listing in the Marketplace\n3. Open \"Chat / Message\" there\n4. Write your message and tap Send.";
+  }
+  if (role === "loader") {
+    if (lang === "roman" || lang === "ur") return "Message karne ka tareeqa (Loader ki taraf se):\n1. Loader portal mein apni delivery / order kholein\n2. Us order ke buyer ya farmer ko select karein\n3. Wahan \"Chat / Message\" khol kar apna message likhein aur Send dabayein.";
+    return "How to send a message (as a Loader):\n1. In the Loader portal, open your delivery / order\n2. Select the buyer or farmer on that order\n3. Open \"Chat / Message\" there, write your message and tap Send.";
+  }
+  if (role === "warehouse") {
+    if (lang === "roman" || lang === "ur") return "Message karne ka tareeqa (Warehouse Manager ki taraf se):\n1. Warehouse portal mein booking ya stock kholein jis ke farmer se baat karni hai\n2. Us farmer ko select karein\n3. Wahan \"Chat / Message\" khol kar apna message likhein aur Send dabayein.";
+    return "How to send a message (as a Warehouse Manager):\n1. In the Warehouse portal, open the booking or stock whose farmer you want to talk to\n2. Select that farmer\n3. Open \"Chat / Message\" there, write your message and tap Send.";
+  }
+  if (lang === "ur") return "Message کرنے کا طریقہ:\n1. اپنے portal میں \"My Orders\" کھولیں\n2. جس بندے سے بات کرنی ہے، اس کا order کھولیں\n3. وہاں \"Chat / Message\" کھول کر message لکھیں اور Send دبائیں۔";
+  if (lang === "roman") return "Message karne ka tareeqa:\n1. Apne portal mein \"My Orders\" kholein\n2. Jis bande se baat karni hai, us ka order kholein\n3. Wahan \"Chat / Message\" khol kar message likhein aur Send dabayein.";
+  return "How to send a message:\n1. In your portal, open \"My Orders\"\n2. Open the order of the person you want to talk to\n3. Open \"Chat / Message\" there, write your message and tap Send.";
+}
+
 function isAckOnly(raw) {
   const ws = words(raw);
   if (ws.length === 0 || ws.length > 4) return false;
@@ -510,10 +609,141 @@ function improveProductionReply(lang) {
   return "Practical ways to improve crop production:\n• Use good, certified seed\n• Test your soil before sowing and fertilise according to the result\n• Irrigate on time and in the right amount — too much water also harms the crop\n• Monitor regularly for pests and disease and act early\n• Rotate crops so the soil recovers its strength\n• Time sowing and harvesting around the weather forecast\nWhich crop are you growing? Name it and I can make this more specific.";
 }
 
+/** SIRF season ka jawab — sowing + harvest months, bas. Follow-up
+ * sawal ("What is its growing season?" jab pehle "Tell me about
+ * corn" poochha gaya ho) par poora general text DOHRANA ghalat
+ * hai: user ne sirf season poochha hai, jawab bhi sirf season ka
+ * hoga. */
+function seasonOnlyReply(cropName, lang) {
+  const n = String(cropName || "").toLowerCase();
+  const SEASONS = [
+    [/corn|maize|makai/, {
+      en: "Corn (Maize) growing season: Spring sowing in February–March (harvest May–June) and Kharif sowing in June–July (harvest October–November). The crop matures in about 90–120 days.",
+      roman: "Makai (Corn) ka growing season: Baharia bonaai February–March mein (katai May–June) aur Kharif bonaai June–July mein hoti hai (katai October–November). Fasal taqreeban 90–120 din mein tayyar hoti hai.",
+      ur: "مکئی (Corn) کا growing season: بہاریہ بوائی فروری–مارچ میں (کٹائی مئی–جون) اور خریف بوائی جون–جولائی میں ہوتی ہے (کٹائی اکتوبر–نومبر)۔ فصل تقریباً 90–120 دن میں تیار ہوتی ہے۔",
+    }],
+    [/wheat|gandum/, {
+      en: "Wheat growing season: it is a Rabi crop — sowing from late October to December, harvest from late March to May.",
+      roman: "Gandum (Wheat) ka growing season: ye Rabi ki fasal hai — bonaai October ke aakhir se December tak, katai March ke aakhir se May tak hoti hai.",
+      ur: "گندم (Wheat) کا growing season: یہ ربیع کی فصل ہے — بوائی اکتوبر کے آخر سے دسمبر تک، کٹائی مارچ کے آخر سے مئی تک ہوتی ہے۔",
+    }],
+    [/rice|chawal/, {
+      en: "Rice growing season: it is a Kharif crop — nursery in May–June, transplanting in June–July, harvest in October–November.",
+      roman: "Chawal (Rice) ka growing season: ye Kharif ki fasal hai — paneeri May–June mein, muntaqili June–July mein, katai October–November mein hoti hai.",
+      ur: "چاول (Rice) کا growing season: یہ خریف کی فصل ہے — پنیری مئی–جون میں، منتقلی جون–جولائی میں، کٹائی اکتوبر–نومبر میں ہوتی ہے۔",
+    }],
+    [/tomato|tamatar/, {
+      en: "Tomatoes growing season: nursery in September–October, transplanting in October–November, picking from December to April (a spring crop is nursed in January–February).",
+      roman: "Tamatar (Tomatoes) ka growing season: paneeri September–October mein, poday October–November mein muntaqil hote hain, chunai December se April tak chalti hai (bahar ki fasal ki paneeri January–February mein hoti hai).",
+      ur: "ٹماٹر (Tomatoes) کا growing season: پنیری ستمبر–اکتوبر میں، پودے اکتوبر–نومبر میں منتقل ہوتے ہیں، چنائی دسمبر سے اپریل تک چلتی ہے (بہار کی فصل کی پنیری جنوری–فروری میں ہوتی ہے)۔",
+    }],
+    [/potato|aloo/, {
+      en: "Potatoes growing season: a Rabi crop — planting in October–November in the plains (harvest January–February); in the hills, planting in February–March (harvest June–July).",
+      roman: "Aloo (Potatoes) ka growing season: Rabi ki fasal hai — maidanon mein lagana October–November mein (katai January–February); pahari ilaqon mein February–March mein (katai June–July).",
+      ur: "آلو (Potatoes) کا growing season: ربیع کی فصل ہے — میدانوں میں لگانا اکتوبر–نومبر میں (کٹائی جنوری–فروری)؛ پہاڑی علاقوں میں فروری–مارچ میں (کٹائی جون–جولائی)۔",
+    }],
+    [/onion|pyaz/, {
+      en: "Onions growing season: a Rabi crop — nursery in October–November, transplanting in December–January, harvest in April–May.",
+      roman: "Pyaz (Onions) ka growing season: Rabi ki fasal hai — paneeri October–November mein, muntaqili December–January mein, katai April–May mein hoti hai.",
+      ur: "پیاز (Onions) کا growing season: ربیع کی فصل ہے — پنیری اکتوبر–نومبر میں، منتقلی دسمبر–جنوری میں، کٹائی اپریل–مئی میں ہوتی ہے۔",
+    }],
+    [/cotton|kapas/, {
+      en: "Cotton growing season: a Kharif crop — sowing in April–May, picking from September to December.",
+      roman: "Kapas (Cotton) ka growing season: Kharif ki fasal hai — bonaai April–May mein, chunai September se December tak hoti hai.",
+      ur: "کپاس (Cotton) کا growing season: خریف کی فصل ہے — بوائی اپریل–مئی میں، چنائی ستمبر سے دسمبر تک ہوتی ہے۔",
+    }],
+    [/sugarcane|ganna/, {
+      en: "Sugarcane growing season: planted in September–October (autumn) or February–March (spring), harvested after about 10–14 months, mainly in the November–March crushing season.",
+      roman: "Ganna (Sugarcane) ka growing season: ye September–October (khazan) ya February–March (bahar) mein lagaya jata hai aur taqreeban 10–14 mahine baad kat-ta hai, khaas tor par November–March ke crushing season mein.",
+      ur: "گنا (Sugarcane) کا growing season: یہ ستمبر–اکتوبر (خزاں) یا فروری–مارچ (بہار) میں لگایا جاتا ہے اور تقریباً 10–14 مہینے بعد کٹتا ہے، خاص طور پر نومبر–مارچ کے crushing season میں۔",
+    }],
+    [/chill|mirch/, {
+      en: "Chillies growing season: nursery in January–February, transplanting in March–April, picking from May onwards for several months.",
+      roman: "Mirch (Chillies) ka growing season: paneeri January–February mein, muntaqili March–April mein, chunai May se shuru ho kar mahinon chalti hai.",
+      ur: "مرچ (Chillies) کا growing season: پنیری جنوری–فروری میں، منتقلی مارچ–اپریل میں، چنائی مئی سے شروع ہو کر مہینوں چلتی ہے۔",
+    }],
+    [/mustard|sarson/, {
+      en: "Mustard growing season: a Rabi crop — sowing in October–November, harvest in February–March.",
+      roman: "Sarson (Mustard) ka growing season: Rabi ki fasal hai — bonaai October–November mein, katai February–March mein hoti hai.",
+      ur: "سرسوں (Mustard) کا growing season: ربیع کی فصل ہے — بوائی اکتوبر–نومبر میں، کٹائی فروری–مارچ میں ہوتی ہے۔",
+    }],
+    [/mango|aam/, {
+      en: "Mango season: flowering in February–March and fruit harvest from May to August, depending on the variety. New trees are planted in July–August (monsoon) or February–March.",
+      roman: "Aam (Mango) ka season: phool February–March mein aate hain aur phal May se August tak toota jata hai, qism ke hisaab se. Naye poday July–August (monsoon) ya February–March mein lagaye jate hain.",
+      ur: "آم (Mango) کا season: پھول فروری–مارچ میں آتے ہیں اور پھل مئی سے اگست تک توڑا جاتا ہے، قسم کے حساب سے۔ نئے پودے جولائی–اگست (monsoon) یا فروری–مارچ میں لگائے جاتے ہیں۔",
+    }],
+    [/banana|kela/, {
+      en: "Banana season: suckers are planted in February–March or September–October, and the first bunch is harvested about 12–15 months after planting.",
+      roman: "Kela (Banana) ka season: poday February–March ya September–October mein lagaye jate hain, aur pehla guccha taqreeban 12–15 mahine baad kat-ta hai.",
+      ur: "کیلا (Banana) کا season: پودے فروری–مارچ یا ستمبر–اکتوبر میں لگائے جاتے ہیں، اور پہلا گچھا تقریباً 12–15 مہینے بعد کٹتا ہے۔",
+    }],
+    [/apple|seb/, {
+      en: "Apple season: dormant trees are planted in December–February, flowering in March–April, and fruit is picked from August to October.",
+      roman: "Seb (Apple) ka season: poday December–February mein lagaye jate hain, phool March–April mein aate hain, aur phal August se October tak toota jata hai.",
+      ur: "سیب (Apple) کا season: پودے دسمبر–فروری میں لگائے جاتے ہیں، پھول مارچ–اپریل میں آتے ہیں، اور پھل اگست سے اکتوبر تک توڑا جاتا ہے۔",
+    }],
+    [/orange|santra|malta/, {
+      en: "Orange season: new plants are set out in February–March or August–September, and fruit is harvested mainly from November to February.",
+      roman: "Santra (Orange) ka season: naye poday February–March ya August–September mein lagaye jate hain, aur phal khaas tor par November se February tak toota jata hai.",
+      ur: "نارنگی (Orange) کا season: نئے پودے فروری–مارچ یا اگست–ستمبر میں لگائے جاتے ہیں، اور پھل خاص طور پر نومبر سے فروری تک توڑا جاتا ہے۔",
+    }],
+    [/lemon|nimbu/, {
+      en: "Lemon season: new plants are set out in February–March or August–September; in warm areas it can fruit several times a year, with the main crop in summer.",
+      roman: "Nimbu (Lemon) ka season: naye poday February–March ya August–September mein lagaye jate hain; garam ilaqon mein ye saal mein kayi baar phal de sakta hai, asal fasal garmiyon mein aati hai.",
+      ur: "لیموں (Lemon) کا season: نئے پودے فروری–مارچ یا اگست–ستمبر میں لگائے جاتے ہیں؛ گرم علاقوں میں یہ سال میں کئی بار پھل دے سکتا ہے، اصل فصل گرمیوں میں آتی ہے۔",
+    }],
+    [/garlic|lehsan/, {
+      en: "Garlic growing season: a Rabi crop — cloves planted in October–November, bulbs harvested in April–May.",
+      roman: "Lehsan (Garlic) ka growing season: Rabi ki fasal hai — jaway October–November mein lagaye jate hain, gathliyan April–May mein nikali jati hain.",
+      ur: "لہسن (Garlic) کا growing season: ربیع کی فصل ہے — جوے اکتوبر–نومبر میں لگائے جاتے ہیں، گٹھلیاں اپریل–مئی میں نکالی جاتی ہیں۔",
+    }],
+    [/ginger|adrak/, {
+      en: "Ginger growing season: seed rhizomes planted in March–April, dug up after about 8–9 months in December–January.",
+      roman: "Adrak (Ginger) ka growing season: beej ke tukray March–April mein lagaye jate hain aur taqreeban 8–9 mahine baad December–January mein khode jate hain.",
+      ur: "ادرک (Ginger) کا growing season: بیج کے ٹکڑے مارچ–اپریل میں لگائے جاتے ہیں اور تقریباً 8–9 مہینے بعد دسمبر–جنوری میں کھودے جاتے ہیں۔",
+    }],
+    [/barley|jau/, {
+      en: "Barley growing season: a Rabi crop — sowing in October–November (up to December), harvest in March–April.",
+      roman: "Jau (Barley) ka growing season: Rabi ki fasal hai — bonaai October–November mein (December tak), katai March–April mein hoti hai.",
+      ur: "جو (Barley) کا growing season: ربیع کی فصل ہے — بوائی اکتوبر–نومبر میں (دسمبر تک)، کٹائی مارچ–اپریل میں ہوتی ہے۔",
+    }],
+    [/chickpea|chana/, {
+      en: "Chickpeas growing season: a Rabi crop — sowing in October–November, harvest in March–April.",
+      roman: "Chana (Chickpeas) ka growing season: Rabi ki fasal hai — bonaai October–November mein, katai March–April mein hoti hai.",
+      ur: "چنا (Chickpeas) کا growing season: ربیع کی فصل ہے — بوائی اکتوبر–نومبر میں، کٹائی مارچ–اپریل میں ہوتی ہے۔",
+    }],
+    [/peas|matar/, {
+      en: "Peas growing season: a Rabi crop — sowing in October–November, green pods picked from December to March.",
+      roman: "Matar (Peas) ka growing season: Rabi ki fasal hai — bonaai October–November mein, hari phaliyan December se March tak tooti jati hain.",
+      ur: "مٹر (Peas) کا growing season: ربیع کی فصل ہے — بوائی اکتوبر–نومبر میں، ہری پھلیاں دسمبر سے مارچ تک توڑی جاتی ہیں۔",
+    }],
+    [/lentil|masoor/, {
+      en: "Lentils growing season: a Rabi crop — sowing in October–November, harvest in March–April.",
+      roman: "Masoor Daal (Lentils) ka growing season: Rabi ki fasal hai — bonaai October–November mein, katai March–April mein hoti hai.",
+      ur: "مسور دال (Lentils) کا growing season: ربیع کی فصل ہے — بوائی اکتوبر–نومبر میں، کٹائی مارچ–اپریل میں ہوتی ہے۔",
+    }],
+    [/sunflower|surajmukhi/, {
+      en: "Sunflower growing season: spring sowing in January–February (harvest April–May) and autumn sowing in July–August (harvest October–November).",
+      roman: "Surajmukhi (Sunflower) ka growing season: bahar ki bonaai January–February mein (katai April–May) aur khazan ki bonaai July–August mein (katai October–November) hoti hai.",
+      ur: "سورج مکھی (Sunflower) کا growing season: بہار کی بوائی جنوری–فروری میں (کٹائی اپریل–مئی) اور خزاں کی بوائی جولائی–اگست میں (کٹائی اکتوبر–نومبر) ہوتی ہے۔",
+    }],
+  ];
+  for (const [re, texts] of SEASONS) {
+    if (re.test(n)) return texts[lang] || texts.en;
+  }
+  return null;
+}
+
 /** Ek fasal ke baare mein AAM maloomat (growing season waghera) —
  * ye aam ilm hai, live price NAHI. Live price hamesha database se
  * alag se aati hai (follow-up handler dekho). */
 function cropKnowledgeReply(cropName, lang, topic) {
+  // Season ka sawal hamesha FOCUSED season-only jawab pata hai —
+  // poora general text (kasht, mitti, pani sab) dobara nahi aata.
+  if (topic === "season") {
+    const focused = seasonOnlyReply(cropName, lang);
+    if (focused) return focused;
+  }
   const n = String(cropName || "").toLowerCase();
   const isWheat = /wheat|gandum/.test(n);
   const isRice = /rice|chawal/.test(n);
@@ -705,12 +935,43 @@ export async function POST(req) {
   // preferredLang bhejta hai, aur server cookie bhi set karta hai,
   // is liye baad wale messages bhi Urdu mein hi jawab pate hain jab
   // tak user English/Roman mein baat karne ko na kahe.
-  const asksUrdu = /(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu me jawab|urdu mein bolo|talk in urdu|speak in urdu|reply in urdu|اردو میں بات|اردو میں جواب|اردو میں بولو)/.test(qFlat) || /اردو/.test(message) && /(بات|جواب|بولو|بولیں)/.test(message);
-  const asksOtherLang = /(english mein baat|english me baat|roman mein baat|roman urdu mein|talk in english|speak in english|انگریزی میں بات)/.test(qFlat);
+  const asksUrdu = /(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu me jawab|urdu mein bolo|urdu me bolo|urdu mein bol|talk in urdu|speak in urdu|reply in urdu|respond in urdu|switch to urdu|اب اردو|اردو میں بات|اردو میں جواب|اردو میں بولو)/.test(qFlat) || /اردو/.test(message) && /(بات|جواب|بولو|بولیں)/.test(message);
+  // Wazeh language-switch ki farmaish: "ab english mein baat karo",
+  // "speak in english", "urdu mein bolo" — ye detectLang se PEHLE
+  // pakri jati hai. Purani ghalti: "ab english mein baat karo" mein
+  // lafz "mein" Roman Urdu ki mazboot nishani hai, is liye detector
+  // Roman Urdu keh deta tha aur English switch ka jawab bhi Roman
+  // mein aa jata tha. Ab explicit switch hamesha jeet-ta hai, jawab
+  // USI lamhe se nayi zabaan mein aata hai, aur mode cookie +
+  // preferredLang se CHIPAK jata hai (sticky) — baad wale chhote /
+  // follow-up messages bhi usi zabaan mein jawab pate hain jab tak
+  // user khud zabaan na badle.
+  const asksEnglish = /(ab english|english mein baat|english me baat|english mein bolo|english me bolo|english mein bol|speak in english|talk in english|reply in english|respond in english|switch to english|english please|in english please|انگریزی میں بات|انگریزی میں بولو|انگریزی میں جواب)/.test(qFlat);
+  const asksRoman = /(roman mein baat|roman urdu mein baat|roman mein bolo|roman urdu mein bolo|roman mein bol|speak in roman|talk in roman|reply in roman urdu|switch to roman)/.test(qFlat);
+  const explicitLang = asksEnglish ? "en" : asksUrdu ? "ur" : asksRoman ? "roman" : null;
+  const asksOtherLang = asksEnglish || asksRoman;
   let cookieLang = "";
   try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
-  const stickyUrdu = !asksOtherLang && (asksUrdu || preferredLang === "ur" || cookieLang === "ur");
-  const lang = stickyUrdu ? "ur" : detectLang(normalized);
+  const stickyLang = ["ur", "en", "roman"].includes(preferredLang) ? preferredLang : ["ur", "en", "roman"].includes(cookieLang) ? cookieLang : "";
+  const stickyUrdu = !explicitLang && stickyLang === "ur";
+  // Zabaan ka faisla: (1) wazeh switch ki farmaish sab se upar —
+  // jawab usi lamhe se nayi zabaan mein; (2) Urdu script → Urdu;
+  // (3) chipka hua Urdu mode: user ne "mujhse urdu mein baat karo"
+  // kaha tha, wo Roman mein likhe to bhi jawab Urdu script mein
+  // milta hai jab tak wo khud English/Roman na kahe; (4) warna
+  // message ki apni zabaan (detectLang). English mode chipakna
+  // isi se hota hai: English switch ke baad ke English / follow-up
+  // messages detectLang se English hi rehte hain, aur cookie
+  // (neeche done() mein set hoti hai) mode ko mehfooz rakhti hai.
+  let lang;
+  if (explicitLang) {
+    lang = explicitLang;
+  } else if (/[؀-ۿݐ-ݿ]/.test(message)) {
+    lang = "ur";
+  } else {
+    const detected = detectLang(normalized);
+    lang = stickyUrdu && detected === "roman" ? "ur" : detected;
+  }
 
   const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "السلام"].includes(words(message)[0] || "");
   const done = (reply) => {
@@ -718,8 +979,10 @@ export async function POST(req) {
       reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
     });
     try {
-      if (asksUrdu) res.cookies.set("ai-lang", "ur", { path: "/", maxAge: 60 * 60 * 24 * 30 });
-      if (asksOtherLang) res.cookies.set("ai-lang", "", { path: "/", maxAge: 0 });
+      // Explicit switch chipak jata hai: jo zabaan user ne maangi
+      // (Urdu / English / Roman) wahi cookie mein mehfooz ho jati
+      // hai, taake baad wale messages bhi usi mode mein jawab payein.
+      if (explicitLang) res.cookies.set("ai-lang", explicitLang, { path: "/", maxAge: 60 * 60 * 24 * 30 });
     } catch { /* cookie optional hai — client ka preferredLang hi kaafi hai */ }
     return res;
   };
@@ -750,10 +1013,15 @@ export async function POST(req) {
   if (asksUrdu) {
     return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
   }
+  if (asksEnglish) {
+    // Switch wale message ka jawab BHI English mein hai — yehi is
+    // fix ka asal nuqta hai: "ab english mein baat karo" ka jawab
+    // Roman Urdu mein nahi, English mein aayega, aur mode chipka
+    // rahega (done() cookie set karti hai).
+    return done("Alright! From now on I will speak with you in English. Ask me anything — which crops are live, prices, warehouses, your orders — and I will answer in English.");
+  }
   if (asksOtherLang) {
-    return done(lang === "roman"
-      ? "Theek hai! Ab se main aap se isi zabaan mein baat karoon ga jis mein aap likhein ge. Jo poochna hai, bas likh dein."
-      : "Alright! From now on I will reply in the language you write in. Just write whatever you want to ask.");
+    return done("Theek hai! Ab se main aap se Roman Urdu mein baat karoon ga. Jo poochna hai, bas likh dein — main usi ka jawab doon ga.");
   }
   if (isThanksOnly(message)) {
     return done(lang === "roman" || lang === "ur" ? "Khushi hui madad karke! Agar kisi aur cheez ke baare mein poochna ho to bas likh dein." : "You are welcome! If you want to ask about anything else, just write it.");
@@ -823,6 +1091,22 @@ export async function POST(req) {
   if (isVagueOnly(message)) {
     return done(vagueReply(lang));
   }
+  // Comprehension check: "tum samajh gaye main kya keh raha hoon"
+  // par sirf ek chhoti tasdeeq — kabhi koi fasal (Sugarcane waghera)
+  // ka jawab nahi, kyunke user ne koi fasal boli hi nahi.
+  if (isComprehensionCheck(qFlat)) {
+    return done(comprehensionReply(lang));
+  }
+  // HOW-TO sawal hamesha TAREEQA pate hain, data list nahi:
+  // "mujhe apni fasal list karni hai kaise karoon" → list karne ke
+  // steps; "buyer ko message kaise karoon" → USER KE APNE ROLE ke
+  // hisaab se message karne ke steps.
+  if (isListHowTo(qFlat)) {
+    return done(listCropGuideReply(lang));
+  }
+  if (isMessageHowTo(qFlat)) {
+    return done(messageGuideReply(lang, session?.role || ""));
+  }
   if (/(kya kar rahe|kya kar raha|what are you doing)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
       ? `Main yahin hoon, ${sessionName} — aap jo bhi likhein, us ka jawab dene ke liye hazir hoon. Bas likh dein.`
@@ -883,8 +1167,13 @@ export async function POST(req) {
     return done(farmingReply(lang));
   }
   // Faslein bechne ka tareeqa — koi live data nahi chahiye.
-  if (/(how can i sell|how to sell|sell my|sell crops|sell my crops|bechna|bechne|bechna hai|kaise bech|فروخت|بیچنا|بیچنے)/.test(qFlat)
-    || (/(sell|bech|بیچ)/.test(qFlat) && /(crop|fasal|فصل)/.test(qFlat))) {
+  // LEKIN kharab hoti / jaldi bechni wali fasal (urgent spoil) is
+  // generic template se bahar hai: us ka jawab HISSA 2 mein LIVE
+  // stock dekh kar Urgent Sale ke hisaab se banta hai — yahan se
+  // wahi purana "Add New Crop" template kabhi nahi jata.
+  if (!isUrgentSpoilMessage(qFlat)
+    && (/(how can i sell|how to sell|sell my|sell crops|sell my crops|bechna|bechne|bechna hai|kaise bech|فروخت|بیچنا|بیچنے)/.test(qFlat)
+    || (/(sell|bech|بیچ)/.test(qFlat) && /(crop|fasal|فصل)/.test(qFlat)))) {
     return done(sellGuideReply(lang, session?.role || ""));
   }
   // Ek fasal ke baare mein AAM maloomat (Urdu script samet):
@@ -894,10 +1183,11 @@ export async function POST(req) {
   {
     const staticCrop = findCrop(qFlat, STATIC_KNOWN_CROPS);
     const wantsInfo = /(معلومات|बारे|کے بارے|کے بارے میں)/.test(message)
-      || /(tell me about|about|bare mein|baare mein|information|maloomat|growing season|season)/.test(qFlat);
+      || /(tell me about|about|bare mein|baare mein|information|maloomat|growing season|season)/.test(qFlat)
+      || isSeasonQuestion(qFlat);
     const wantsLive = /(price|rate|qeemat|kitna|kitne|stock|available|milega|قیمت|کتنا|کتنے)/.test(qFlat);
     if (staticCrop && wantsInfo && !wantsLive) {
-      const isSeason = /(growing season|season|سیزن|بوائی|بونے کا وقت)/.test(qFlat) || /(موسم|بوائی)/.test(message);
+      const isSeason = isSeasonQuestion(qFlat) || /(موسم|بوائی)/.test(message);
       if (isSeason) return done(cropKnowledgeReply(staticCrop, lang, "season"));
       const info = cropKnowledgeReply(staticCrop, lang, "general");
       if (info) return done(info);
@@ -914,7 +1204,7 @@ export async function POST(req) {
     // Follow-up ka aam-ilm hissa baghair database ke bhi chal sakta
     // hai: pichli baat mein gandum thi aur ab "its growing season"
     // poochha gaya hai to "its" = gandum.
-    if (!staticCrop && isFollowUp(qFlat) && history.length && /(growing season|season)/.test(qFlat)) {
+    if (!staticCrop && isFollowUp(qFlat) && history.length && isSeasonQuestion(qFlat)) {
       const histCrop = cropFromHistory(history, STATIC_KNOWN_CROPS);
       if (histCrop) return done(cropKnowledgeReply(histCrop, lang, "season"));
     }
@@ -999,6 +1289,16 @@ export async function POST(req) {
       return done(buyGuideReply(lang, c || "") + (lang === "roman" || lang === "ur"
         ? "\n\nNote: is waqt live stock se rabta nahi ho raha, is liye fasal ki mojooda quantity aur price main abhi nahi bata sakta — andazay se number nahi doon ga."
         : "\n\nNote: the live stock cannot be reached right now, so I cannot give you the current quantity and price — and I will not guess a number."));
+    }
+    if (isUrgentSpoilMessage(qFlat)) {
+      // Live stock is lamhe check nahi ho sakta, is liye ye NAHI
+      // kaha jata ke fasal pehle se Urgent Sale par hai ya nahi —
+      // sirf Urgent Sale lagane ka tareeqa, imaandari ke saath.
+      return done(lang === "ur"
+        ? "فصل خراب ہو رہی ہے تو اسے Urgent Sale پر لگائیں: Farmer portal میں \"Add New Crop\" کھولیں، فصل کی تفصیل لکھیں، Urgent Sale ON کریں اور auto-accept قیمت set کر کے publish کر دیں — اس قیمت پر یا اس سے زیادہ کی بولی خود بخود accept ہو جائے گی۔ اگر آپ کی فصل پہلے سے list ہے تو اسے edit کر کے Urgent Sale پر لگا دیں۔ (اس لمحے live stock سے رابطہ نہیں ہو رہا، اس لیے میں یہ چیک نہیں کر سکا کہ آپ کی فصل پہلے سے Urgent Sale پر ہے یا نہیں۔)"
+        : lang === "roman"
+          ? "Fasal kharab ho rahi hai to use Urgent Sale par lagayein: Farmer portal mein \"Add New Crop\" kholein, fasal ki tafseel likhein, Urgent Sale ON karein aur auto-accept price set karke publish kar dein — is price par ya is se zyada ki boli khud-ba-khud accept ho jayegi. Agar aap ki fasal pehle se list hai to use edit karke Urgent Sale par laga dein. (Is lamhe live stock se rabta nahi ho raha, is liye main ye check nahi kar saka ke aap ki fasal pehle se Urgent Sale par hai ya nahi.)"
+          : "If the crop is spoiling, put it on Urgent Sale: in the Farmer portal open \"Add New Crop\", enter the crop details, turn Urgent Sale ON, set an auto-accept price and publish — any bid at or above that price is accepted automatically. If your crop is already listed, edit it and mark it Urgent Sale. (The live stock cannot be reached at this moment, so I could not check whether your crop is already on Urgent Sale.)");
     }
     if (/(how can i sell|how to sell|sell my|bechna|bechne|فروخت|بیچنا)/.test(qFlat)) {
       return done(sellGuideReply(lang, session?.role || ""));
@@ -1098,9 +1398,69 @@ export async function POST(req) {
 
   const listingLine = (l) => `• ${l.crop}: ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}`;
 
+  // URGENT / kharab hoti fasal — hamesha LIVE stock pehle:
+  // "tomato kharab ho raha hai jaldi bechna hai kya karoon" ka
+  // jawab generic "Add New Crop" template NAHI hai. Agar wo fasal
+  // pehle se Urgent Sale par hai to AI wahi batata hai — price,
+  // freshness, auto-accept aur boli (bid) ki halat ke saath. Agar
+  // list hai lekin urgent nahi, to urgent lagane ka kehta hai.
+  // Agar list hi nahi, to Urgent Sale lagane ke steps deta hai.
+  if (crop && isUrgentSpoilMessage(qFlat)) {
+    const mine = listings.filter((l) => sameCrop(l.crop, crop));
+    const urgentMine = mine.filter((l) => l.urgent);
+    const canonical = mine[0]?.crop || crop;
+    if (urgentMine.length) {
+      const lines = urgentMine.slice(0, 4).map((l) => `${listingLine(l)}${l.autoAcceptTotal ? ` — auto-accept price: total Rs. ${l.autoAcceptTotal.toLocaleString()}` : ""}`);
+      let bidNote = "";
+      const myUrgent = me ? urgentMine.filter((l) => String(l.seller?._id || l.seller || "") === String(me._id)) : [];
+      if (myUrgent.length) {
+        try {
+          const bidsOnMine = await Bid.find({ listing: { $in: myUrgent.map((l) => l._id) } }).lean();
+          const pending = bidsOnMine.filter((b) => b.status === "pending").length;
+          bidNote = lang === "ur"
+            ? `\nآپ کی اس listing پر اب تک کل ${bidsOnMine.length} بولی(اں) آئی ہیں${pending ? `، جن میں ${pending} ابھی pending ہیں` : ""} — انہیں Farmer portal کے "Live Bids" میں دیکھ کر accept یا reject کر سکتے ہیں۔`
+            : lang === "roman"
+              ? `\nAap ki is listing par ab tak kul ${bidsOnMine.length} boli(yan) aayi hain${pending ? `, jin mein ${pending} abhi pending hain` : ""} — unhein Farmer portal ke "Live Bids" mein dekh kar accept ya reject kar sakte hain.`
+              : `\nYour listing has received ${bidsOnMine.length} bid(s) so far${pending ? `, ${pending} of them still pending` : ""} — review them under "Live Bids" in the Farmer portal to accept or reject.`;
+        } catch { bidNote = ""; }
+      }
+      const autoLine = urgentMine.some((l) => l.autoAcceptTotal)
+        ? (lang === "ur"
+            ? "Auto-accept قیمت پہلے سے set ہے: جو buyer اس قیمت یا اس سے زیادہ کی بولی لگائے گا، وہ خود بخود accept ہو جائے گی — آپ کو انتظار نہیں کرنا پڑے گا۔"
+            : lang === "roman"
+              ? "Auto-accept price pehle se set hai: jo buyer is price par ya is se zyada ki boli lagayega, wo khud-ba-khud accept ho jayegi — aap ko intezaar nahi karna parega."
+              : "An auto-accept price is already set: any buyer bid at or above it is accepted automatically — you do not have to wait or respond.")
+        : (lang === "ur"
+            ? "Auto-accept قیمت ابھی set نہیں ہے — listing edit کر کے auto-accept قیمت لگا دیں تو اس پر یا اس سے زیادہ کی بولی خود بخود accept ہو جائے گی؛ اس کے بغیر ہر بولی آپ کو \"Live Bids\" میں خود accept کرنی ہو گی۔"
+            : lang === "roman"
+              ? "Auto-accept price abhi set nahi hai — listing edit karke auto-accept price laga dein to us par ya us se zyada ki boli khud-ba-khud accept ho jayegi; is ke baghair har boli aap ko \"Live Bids\" mein khud accept karni hogi."
+              : "No auto-accept price is set yet — edit the listing and set one, and any bid at or above it will be accepted automatically; until then, you accept each bid yourself under \"Live Bids\".");
+      return done(lang === "ur"
+        ? `آپ کے ${canonical} پہلے سے URGENT SALE پر لگے ہوئے ہیں — دوبارہ list کرنے کی ضرورت نہیں:\n${lines.join("\n")}\n\n${autoLine}${bidNote}\nBuyers اس listing پر Buy Now بھی کر سکتے ہیں۔ فصل خراب ہونے سے پہلے بک جائے، اس کے لیے pending بولی ہو تو جلدی accept کرنا بہتر ہے۔`
+        : lang === "roman"
+          ? `Aap ke ${canonical} pehle se URGENT SALE par lage hue hain — dobara list karne ki zaroorat nahi:\n${lines.join("\n")}\n\n${autoLine}${bidNote}\nBuyers is listing par Buy Now bhi kar sakte hain. Fasal kharab hone se pehle bik jaye, is ke liye pending boli ho to jaldi accept karna behtar hai.`
+          : `Your ${canonical} are already listed as an URGENT SALE — you do not need to list them again:\n${lines.join("\n")}\n\n${autoLine}${bidNote}\nBuyers can also Buy Now on this listing. To sell before the crop spoils, accept a pending bid promptly.`);
+    }
+    if (mine.length) {
+      const lines = mine.slice(0, 4).map(listingLine);
+      return done(lang === "ur"
+        ? `آپ کے ${canonical} AgriConnect پر list تو ہیں، لیکن ابھی URGENT SALE پر نہیں ہیں:\n${lines.join("\n")}\n\nفصل خراب ہو رہی ہے اور جلدی بیچنی ہے تو:\n1. Farmer portal میں اپنی listing کھولیں / edit کریں\n2. اسے Urgent Sale پر لگائیں\n3. Auto-accept قیمت set کر دیں — اس قیمت پر یا اس سے زیادہ کی بولی خود بخود accept ہو جائے گی\n4. "Live Bids" میں آنے والی بولیوں پر نظر رکھیں اور مناسب بولی فوراً accept کر لیں`
+        : lang === "roman"
+          ? `Aap ke ${canonical} AgriConnect par list to hain, lekin abhi URGENT SALE par nahi hain:\n${lines.join("\n")}\n\nFasal kharab ho rahi hai aur jaldi bechni hai to:\n1. Farmer portal mein apni listing kholein / edit karein\n2. Use Urgent Sale par lagayein\n3. Auto-accept price set kar dein — is price par ya is se zyada ki boli khud-ba-khud accept ho jayegi\n4. "Live Bids" mein aane wali boliyon par nazar rakhein aur munasib boli foran accept kar lein`
+          : `Your ${canonical} are listed on AgriConnect, but not as an Urgent Sale yet:\n${lines.join("\n")}\n\nSince the crop is spoiling and must sell fast:\n1. Open / edit your listing in the Farmer portal\n2. Mark it as Urgent Sale\n3. Set an auto-accept price — any bid at or above it is accepted automatically\n4. Watch "Live Bids" and accept a fair bid promptly`);
+    }
+    return done(lang === "ur"
+      ? `${canonical} ابھی AgriConnect پر list نہیں ہیں — میں نے live stock چیک کیا ہے۔ فصل خراب ہونے سے پہلے جلدی بیچنے کے لیے Urgent Sale لگائیں:\n1. Farmer portal میں "Add New Crop" کھولیں\n2. فصل کا نام (${canonical})، مقدار (kg)، قیمت فی kg، شہر اور freshness لکھیں\n3. Urgent Sale والا option ON کریں\n4. Auto-accept قیمت set کریں — اس قیمت پر یا اس سے زیادہ کی بولی خود بخود accept ہو جائے گی، انتظار نہیں کرنا پڑے گا\n5. Listing publish کریں — وہ فوراً Marketplace میں Urgent Sale کے طور پر live ہو جائے گی\n6. "Live Bids" میں بولیوں پر نظر رکھیں؛ auto-accept سے کم بولی بھی آپ خود accept کر سکتے ہیں`
+      : lang === "roman"
+        ? `${canonical} abhi AgriConnect par list nahi hain — maine live stock check kiya hai. Fasal kharab hone se pehle jaldi bechne ke liye Urgent Sale lagayein:\n1. Farmer portal mein "Add New Crop" kholein\n2. Fasal ka naam (${canonical}), quantity (kg), price per kg, sheher aur freshness likhein\n3. Urgent Sale wala option ON karein\n4. Auto-accept price set karein — is price par ya is se zyada ki boli khud-ba-khud accept ho jayegi, intezaar nahi karna parega\n5. Listing publish karein — wo foran Marketplace mein Urgent Sale ke tor par live ho jayegi\n6. "Live Bids" mein boliyon par nazar rakhein; auto-accept se kam boli bhi aap khud accept kar sakte hain`
+        : `${canonical} are not listed on AgriConnect yet — I checked the live stock. To sell fast before they spoil, use Urgent Sale:\n1. In the Farmer portal, open "Add New Crop"\n2. Enter the crop name (${canonical}), quantity (kg), price per kg, city and freshness\n3. Turn ON the Urgent Sale option\n4. Set an auto-accept price — any bid at or above it is accepted automatically, no waiting\n5. Publish the listing — it goes live in the Marketplace as an Urgent Sale right away\n6. Keep an eye on "Live Bids"; you can also accept a lower bid yourself`);
+  }
+
   // Follow-up: growing season — aam ilm hai, live data nahi. Fasal
   // chahe is message se mili ho ya history se, jawab wahi hai.
-  if (crop && /(growing season|season)/.test(qFlat)) {
+  // Jawab FOCUSED hai: sirf sowing + harvest months (seasonOnlyReply
+  // cropKnowledgeReply ke andar) — poora general text dobara nahi.
+  if (crop && isSeasonQuestion(qFlat)) {
     const seasonReply = cropKnowledgeReply(crop, lang, "season");
     if (seasonReply) return done(seasonReply);
   }
@@ -1336,17 +1696,35 @@ export async function POST(req) {
   }
 
   // 11) Mandi rates — agar ek crop poochha hai to sirf usi ke rates.
+  // MANDI RATE SIRF live mandi_rates table se aata hai. User ki
+  // apni LISTING price kabhi mandi rate NAHI banti aur kisi sheher
+  // ke liye invent NAHI hoti: jis sheher ka rate board par nahi,
+  // us ka rate nahi bataya jata. Listing price agar di jaye to
+  // sirf "listing price" ke wazeh label ke saath, alag line mein.
   if (/(mandi|منڈی)/.test(qFlat)) {
     if (crop) {
       const mine = mandi.filter((r) => sameCrop(r.crop, crop));
-      if (!mine.length) return done(lang === "roman" || lang === "ur"
-        ? `${crop} ka mandi rate is waqt board par maujood nahi hai — maine abhi live board check kiya hai.`
-        : `There is no mandi rate for ${crop} on the board right now — I checked the live board just now.`);
       const ls = listings.filter((l) => sameCrop(l.crop, crop));
+      const listingLineOnly = ls.length
+        ? (lang === "ur"
+            ? `\n\nنوٹ: یہ mandi rate نہیں ہے — AgriConnect پر ${crop} کی listing price اس وقت Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg ہے۔`
+            : lang === "roman"
+              ? `\n\nNote: ye mandi rate NAHI hai — AgriConnect par ${crop} ki listing price is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg hai.`
+              : `\n\nNote: this is NOT a mandi rate — the listing price of ${crop} on AgriConnect right now is Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg.`)
+        : "";
+      if (!mine.length) return done(lang === "ur"
+        ? `${crop} کا mandi rate اس وقت live mandi board پر موجود نہیں ہے — میں نے ابھی board چیک کیا ہے، اس لیے کسی بھی شہر کا mandi rate میں اندازے سے نہیں بتاؤں گا۔${listingLineOnly}`
+        : lang === "roman"
+          ? `${crop} ka mandi rate is waqt live mandi board par maujood nahi hai — maine abhi board check kiya hai, is liye kisi bhi sheher ka mandi rate main andazay se nahi bataoon ga.${listingLineOnly}`
+          : `There is no mandi rate for ${crop} on the live mandi board right now — I checked the board just now, so I will not guess a mandi rate for any city.${listingLineOnly}`);
       const marketLine = ls.length
-        ? `\nCompare karne ke liye: AgriConnect Marketplace par ${crop} is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg mein mil rahi hai.`
-        : `\nAlbata ${crop} is waqt AgriConnect Marketplace par sale ke liye list nahi hai.`;
-      return done(`${lang === "roman" || lang === "ur" ? `Aaj ${crop} ka mandi rate ye hai:` : `Today's mandi rate for ${crop}:`}\n${mine.map((r) => `• ${r.city}: Rs. ${r.ratePerKg}/kg`).join("\n")}${marketLine}`);
+        ? (lang === "ur"
+            ? `\n\nموازنہ کے لیے (یہ mandi rate نہیں، listing price ہے): AgriConnect Marketplace پر ${crop} اس وقت Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg میں مل رہی ہے۔`
+            : lang === "roman"
+              ? `\n\nCompare karne ke liye (ye mandi rate nahi, listing price hai): AgriConnect Marketplace par ${crop} is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg mein mil rahi hai.`
+              : `\n\nFor comparison (this is a listing price, not a mandi rate): ${crop} is available on the AgriConnect Marketplace at Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg.`)
+        : (lang === "roman" || lang === "ur" ? `\nAlbata ${crop} is waqt AgriConnect Marketplace par sale ke liye list nahi hai.` : `\nNote: ${crop} is not listed for sale on the AgriConnect Marketplace right now.`);
+      return done(`${lang === "roman" || lang === "ur" ? `Aaj ${crop} ka mandi rate (live mandi board se) ye hai:` : `Today's mandi rate for ${crop} (from the live mandi board):`}\n${mine.map((r) => `• ${r.city}: Rs. ${r.ratePerKg}/kg`).join("\n")}${marketLine}`);
     }
     if (!mandi.length) return done("Abhi mandi rates available nahi hain — board khaali hai.");
     const byCrop = new Map();
