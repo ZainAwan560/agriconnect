@@ -1,14 +1,103 @@
 import { NextResponse } from "next/server";
+import { randomBytes } from "crypto";
 import { connectDB } from "@/lib/mongodb";
+import { hashPassword } from "@/lib/auth";
 import User from "@/models/User";
+import Warehouse from "@/models/Warehouse";
+import Listing from "@/models/Listing";
+import MandiRate from "@/models/MandiRate";
+import WeatherAlert from "@/models/WeatherAlert";
 
-// POST /api/seed — sirf khaali database par demo data daalta hai
-// (scripts/seed.js wahi kaam command line se karta hai). Production
-// mein is route ko band rakhna ho to SEED_ENABLED hata dein.
+// POST /api/seed — khaali Atlas database mein starter data daalta hai
+// (scripts/seed.js wahi kaam command line se karta hai — dono ka data
+// bilkul ek jaisa hai). Guard: SEED_ENABLED=true na ho to 403, aur
+// users pehle se hon to { skipped: true } — dobara seed kabhi
+// existing data ko overwrite nahi karta.
+//
+// Starter (non-admin) accounts ka password code mein NAHI hota: har
+// seed run ek ONE-TIME random password banata hai, sab starter
+// accounts par wahi lagata hai, aur use SIRF is response mein ek
+// baar wapas karta hai (operator ke liye) — code, docs ya git mein
+// kabhi nahi likhta. Admin sirf ADMIN_EMAIL / ADMIN_PASSWORD env se
+// banta hai; env missing ho to admin nahi banta.
 export async function POST() {
-  if (process.env.SEED_ENABLED !== "true") return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
-  await connectDB();
-  const count = await User.countDocuments();
-  if (count > 0) return NextResponse.json({ ok: true, skipped: true });
-  return NextResponse.json({ ok: true, note: "Poora seed scripts/seed.js se chalayein: npm run seed" });
+  if (process.env.SEED_ENABLED !== "true")
+    return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
+  try {
+    await connectDB();
+    const count = await User.countDocuments();
+    if (count > 0) return NextResponse.json({ ok: true, skipped: true });
+
+    const starterPassword = randomBytes(12).toString("base64url");
+    const pw = await hashPassword(starterPassword);
+    const base = {
+      phone: "",
+      city: "",
+      address: "",
+      vehicleType: "",
+      vehicleCapacityKg: 0,
+      ratePerKg: 0,
+      status: "active",
+      verified: true,
+      rating: 0,
+      ratingCount: 0,
+    };
+    const users = await User.insertMany([
+      { ...base, name: "Muhammad Akram", email: "farmer@agriconnect.pk", passwordHash: pw, role: "farmer", phone: "0300-1112233", city: "Multan", address: "Chak 12, Multan Road", rating: 4.8, ratingCount: 12 },
+      { ...base, name: "Ahmed Traders", email: "buyer@agriconnect.pk", passwordHash: pw, role: "buyer", phone: "0321-4445566", city: "Karachi", address: "Sabzi Mandi, Super Highway, Karachi", rating: 4.6, ratingCount: 8 },
+      { ...base, name: "Rizwan Loader", email: "loader@agriconnect.pk", passwordHash: pw, role: "loader", phone: "0333-7778899", city: "Lahore", address: "Truck Adda, Ravi Road, Lahore", vehicleType: "Mazda Truck", vehicleCapacityKg: 6000, ratePerKg: 5, rating: 4.7, ratingCount: 15 },
+      { ...base, name: "Lahore Central Warehouse", email: "warehouse@agriconnect.pk", passwordHash: pw, role: "warehouse", phone: "042-35770000", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore" },
+    ]);
+
+    // Admin — SIRF env se (ADMIN_EMAIL / ADMIN_PASSWORD). Koi default
+    // admin email/password code mein maujood nahi hai.
+    const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || "";
+    let adminCreated = false;
+    if (adminEmail && adminPassword) {
+      await User.create({
+        ...base,
+        name: "Admin",
+        email: adminEmail,
+        passwordHash: await hashPassword(adminPassword),
+        role: "admin",
+        city: "Karachi",
+      });
+      adminCreated = true;
+    }
+
+    const farmerId = users[0]._id;
+    await Warehouse.insertMany([
+      { name: "Lahore Central Warehouse", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore", capacityKg: 100000, manager: users[3]._id },
+      { name: "Karachi Port Warehouse", city: "Karachi", address: "Godown 7, Keamari Warehouse Road, Near Karachi Port", capacityKg: 80000, manager: null },
+      { name: "Multan Grain Storage", city: "Multan", address: "Ghalla Mandi Road, Near Sabzi Mandi, Multan", capacityKg: 60000, manager: null },
+    ]);
+
+    await Listing.insertMany([
+      { seller: farmerId, crop: "Wheat", category: "Wheat", quantityKg: 10000, pricePerKg: 34, city: "Multan", imageUrl: "/images/wheat.jpg", freshness: 96, urgent: false, autoAcceptTotal: null, status: "active", warehouse: null },
+      { seller: farmerId, crop: "Rice (Basmati)", category: "Rice", quantityKg: 5000, pricePerKg: 120, city: "Lahore", imageUrl: "/images/rice.jpg", freshness: 94, urgent: false, autoAcceptTotal: null, status: "active", warehouse: null },
+      { seller: farmerId, crop: "Tomatoes", category: "Tomatoes", quantityKg: 2000, pricePerKg: 45, city: "Multan", imageUrl: "/images/tomatoes.jpg", freshness: 62, urgent: true, autoAcceptTotal: 60000, status: "active", warehouse: null },
+    ]);
+
+    const mandi = [];
+    for (const [crop, baseRate] of [["Wheat", 34], ["Rice", 118], ["Corn", 52], ["Potatoes", 38], ["Tomatoes", 48], ["Onions", 42]])
+      for (const city of ["Karachi", "Lahore", "Multan"]) mandi.push({ crop, city, ratePerKg: baseRate });
+    await MandiRate.insertMany(mandi);
+
+    await WeatherAlert.insertMany([
+      { city: "All", title: "Barish ka imkaan", message: "Agley 2 din halki barish — fasal ko dhak kar rakhein.", severity: "warning" },
+    ]);
+
+    return NextResponse.json({
+      ok: true,
+      seeded: true,
+      counts: { users: users.length + (adminCreated ? 1 : 0), warehouses: 3, listings: 3, mandiRates: mandi.length, weatherAlerts: 1 },
+      adminCreated,
+      // ONE-TIME starter password — sab starter accounts ke liye.
+      // Isay abhi note kar lein; dobara kahin nahi milega.
+      starterPassword,
+    });
+  } catch {
+    return NextResponse.json({ error: "Seed nahi ho saka — server ya database se rabta nahi hua. Thodi der baad dobara try karein." }, { status: 500 });
+  }
 }
