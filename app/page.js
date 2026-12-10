@@ -3,6 +3,15 @@
 // Works, live Mandi board, AI Assistant banner, One Crop One Journey,
 // About. Har section components/Reveal.js se scroll par smooth
 // animate hota hai.
+//
+// SERVER-SAFETY NOTE (fmt crash fix): ye ek SERVER component hai —
+// ye kabhi kisi "use client" file se koi function import NAHI karta.
+// Price formatting (fmt / listingSku) lib/format.js mein hai, jo ek
+// plain server-safe module hai; CropCard (client) aur MandiBoard
+// (server) dono wahin se import karte hain. Pehle fmt CropCard.js
+// ("use client") se export hota tha aur MandiBoard use server par
+// call karta tha — wahi "Attempted to call fmt() from the server"
+// wala crash tha jo seeded crops ke saath homepage par aata tha.
 import Image from "next/image";
 import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";

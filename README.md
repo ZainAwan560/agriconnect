@@ -88,11 +88,23 @@ npm run dev                    # http://localhost:3000
 ```
 
 Seed ke starter accounts: `farmer@` / `buyer@` / `loader@` /
-`warehouse@agriconnect.pk` — in ka password code/docs mein kahin
-nahi hota: seed har run par ek one-time random password banata hai
-aur use sirf seed run ke console par ek baar print karta hai.
+`warehouse@agriconnect.pk` — normal seed par in ka password ek
+one-time random password hota hai jo sirf seed response/console
+par ek baar milta hai.
 (Admin in mein NAHI hai — admin sirf `ADMIN_EMAIL` / `ADMIN_PASSWORD`
 env se banta hai, neeche dekho.)
+
+**Starter password kho jaye to recovery:** Vercel mein
+`SEED_ENABLED=true` rakho, phir `POST /api/seed` par JSON
+`{ "force": true }` bhejo — ya `POST /api/seed/reset-demo-passwords`
+bhejo. Dono sirf upar wale 4 demo users ka password ek NAYE
+random recovery password par reset kar ke use response mein ek
+baar wapas karte hain (koi fixed password code mein nahi hota;
+agar tum apna chosen password rakhna chaho to Vercel mein
+server-only env `DEMO_RESET_PASSWORD` set kar do — reset wahi
+use karega). Listings, warehouses aur mandi data bilkul nahi
+badalta, aur Admin account nahi chhoota jata. Kaam ho jane ke
+baad `SEED_ENABLED` hata do / false kar do.
 
 ### Authentication (proper, role-locked — koi demo/empty login nahi)
 

@@ -7,6 +7,7 @@ import Warehouse from "@/models/Warehouse";
 import Listing from "@/models/Listing";
 import MandiRate from "@/models/MandiRate";
 import WeatherAlert from "@/models/WeatherAlert";
+import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
 
 // POST /api/seed — khaali Atlas database mein starter data daalta hai
 // (scripts/seed.js wahi kaam command line se karta hai — dono ka data
@@ -14,17 +15,68 @@ import WeatherAlert from "@/models/WeatherAlert";
 // users pehle se hon to { skipped: true } — dobara seed kabhi
 // existing data ko overwrite nahi karta.
 //
-// Starter (non-admin) accounts ka password code mein NAHI hota: har
-// seed run ek ONE-TIME random password banata hai, sab starter
+// RECOVERY — POST /api/seed { force: true } (SEED_ENABLED=true ke
+// saath): agar one-time random starter password kho jaye (jaise
+// pehli seed ka response CORS ki wajah se operator tak na pahunche)
+// to ye mode SIRF 4 demo users (farmer/buyer/loader/warehouse
+// @agriconnect.pk) ka password ek NAYE random recovery password
+// par reset karta hai (lib/demo-accounts.js → recoveryPassword():
+// server-only env DEMO_RESET_PASSWORD set ho to wahi, warna har
+// reset par naya random) aur use is response mein ek baar wapas
+// karta hai. Koi fixed/known password code mein NAHI hota.
+// Listings, warehouses, mandi rates ya koi aur data
+// delete/overwrite NAHI hota. Admin account is mode mein BILKUL
+// nahi chhoota — admin hamesha ADMIN_EMAIL / ADMIN_PASSWORD env
+// se hi chalta hai.
+//
+// Normal (bina force) seed mein starter accounts ka password:
+// har seed run ek ONE-TIME random password banata hai, sab starter
 // accounts par wahi lagata hai, aur use SIRF is response mein ek
-// baar wapas karta hai (operator ke liye) — code, docs ya git mein
-// kabhi nahi likhta. Admin sirf ADMIN_EMAIL / ADMIN_PASSWORD env se
-// banta hai; env missing ho to admin nahi banta.
-export async function POST() {
+// baar wapas karta hai (operator ke liye). Admin sirf ADMIN_EMAIL /
+// ADMIN_PASSWORD env se banta hai; env missing ho to admin nahi banta.
+export async function POST(request) {
   if (process.env.SEED_ENABLED !== "true")
     return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
+  let body = {};
+  try {
+    body = (await request.json()) || {};
+  } catch {
+    body = {};
+  }
   try {
     await connectDB();
+
+    // ---- Force recovery: demo passwords reset ----
+    if (body.force === true) {
+      const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+      const targets = DEMO_EMAILS.filter((e) => e !== adminEmail);
+      const demoUsers = await User.find({
+        email: { $in: targets },
+        role: { $ne: "admin" },
+      });
+      if (!demoUsers.length) {
+        return NextResponse.json(
+          { ok: false, reset: false, error: "Demo users nahi mile — pehle bina force ke seed karein." },
+          { status: 404 }
+        );
+      }
+      const demoPassword = recoveryPassword();
+      const pw = await hashPassword(demoPassword);
+      for (const u of demoUsers) {
+        u.passwordHash = pw;
+        u.status = "active";
+        await u.save();
+      }
+      return NextResponse.json({
+        ok: true,
+        reset: true,
+        demoPassword,
+        resetCount: demoUsers.length,
+        accounts: demoUsers.map((u) => ({ email: u.email, role: u.role })),
+        note: "Sirf demo users ke passwords reset hue hain. Listings, warehouses aur mandi data bilkul nahi badla. Admin account nahi chhooa gaya — wo ADMIN_EMAIL / ADMIN_PASSWORD env se hi chalta hai. Kaam ho jane ke baad Vercel mein SEED_ENABLED hata dein / false kar dein.",
+      });
+    }
+
     const count = await User.countDocuments();
     if (count > 0) return NextResponse.json({ ok: true, skipped: true });
 

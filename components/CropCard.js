@@ -4,10 +4,9 @@
 // (green), freshness meter, seller + rating, Buy Now / Place Bid.
 import Image from "next/image";
 import Link from "next/link";
+import { fmt, listingSku } from "@/lib/format";
 
 const IMG = { Wheat: "/images/wheat.jpg", Rice: "/images/rice.jpg", Corn: "/images/corn.webp", Potatoes: "/images/potatoes.png", Tomatoes: "/images/tomatoes.jpg", Onions: "/images/onions.jpg" };
-export const fmt = (n) => `Rs. ${Number(n || 0).toLocaleString("en-PK")}`;
-export function listingSku(l) { return `AGC-${(l.category || "OTH").slice(0, 3).toUpperCase()}-${String(l._id).slice(-6).toUpperCase()}`; }
 
 export default function CropCard({ listing }) {
   const img = listing.imageUrl || IMG[listing.category] || "/images/warehouse.webp";

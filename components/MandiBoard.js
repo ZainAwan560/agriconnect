@@ -1,5 +1,5 @@
 // Live mandi board — /api/mandi (Atlas mandi_rates) se padhta hai.
-import { fmt } from "./CropCard";
+import { fmt } from "@/lib/format";
 
 export default async function MandiBoard() {
   const base = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";

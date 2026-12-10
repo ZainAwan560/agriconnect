@@ -1,6 +1,6 @@
 // Order card — payment held/released badge ke saath.
 import Link from "next/link";
-import { fmt } from "./CropCard";
+import { fmt } from "@/lib/format";
 
 export default function OrderCard({ order }) {
   return (
