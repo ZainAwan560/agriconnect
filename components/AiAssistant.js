@@ -114,6 +114,37 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [msgs, busy]);
 
+  // Agar server se jawab kisi wajah se na aaye (function error, ghalat
+  // JSON, connection drop) to bhi user ko kabhi ek generic network error
+  // NAHI dikhta: ye LOCAL fallback user ke APNE message ko parh kar usi
+  // ka jawab deta hai — salaam ka salaam se, "etc" ka "etc" ke baare
+  // mein, pehchan ka pehchan se, capital ka Islamabad se — aur baqi
+  // sawalon par user ka apna message quote karke usi ke baare mein
+  // poochta hai. (Server wala route ab khud bhi hamesha JSON jawab deta
+  // hai; ye sirf aakhri hifazat hai.)
+  function localFallback(q) {
+    const t = q.toLowerCase().trim();
+    if (/^(assalam|salam|salaam|hello|hi|hey|aoa)\b/.test(t)) {
+      return "Walaikum Salam! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.";
+    }
+    if (/^etc\.?$/.test(t) || t === "وغیرہ") {
+      return 'Aap ne sirf "etc" likha hai — matlab "aur isi tarah ki baqi cheezein". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main usi ka jawab doon ga.';
+    }
+    if (/(aap kaun|tum kaun|who are you|aap ka naam|tumhara naam)/.test(t)) {
+      return "Main AgriConnect ka AI Assistant hoon. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein.";
+    }
+    if (/(capital of pakistan|pakistan (ka|ki) capital|pakistan ka darul)/.test(t)) {
+      return "Pakistan ka capital Islamabad hai.";
+    }
+    if (/(main kaun|mera naam|who am i)/.test(t)) {
+      return "Aap ke is sawal ka jawab aap ke AgriConnect account se aata hai. Agar aap login hain to apne portal ke AI Assistant se yehi poochein — wahan main aap ka naam, role aur sheher aap ke account se bata doon ga.";
+    }
+    const looksQ = q.includes("?") || /^(kya|kitn|kahan|kab|kyun|kaise|kaun|what|why|when|where|which|who|how|batao)\b/i.test(q.trim());
+    return looksQ
+      ? `Aap ka sawal hai: "${q}" — is ka live jawab is lamhe server se nahi aa saka. Yehi sawal ek baar phir bhejein, main usi ka jawab doon ga. Kisi fasal ka naam likhein to main live stock se usi ki quantity, price aur jagah bata doon ga.`
+      : `Aap ne kaha: "${q}" — samajh gaya, note kar liya. Is ke baare mein aap kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`;
+  }
+
   async function send(text) {
     const q = (text ?? input).trim();
     if (!q || busy) return;
@@ -121,10 +152,14 @@ export default function AiAssistant({ audience = "buyer" }) {
     setMsgs((m) => [...m, { from: "me", text: q }]);
     setBusy(true);
     try {
-      const d = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q }) }).then((r) => r.json());
-      setMsgs((m) => [...m, { from: "ai", text: d.reply || "Abhi jawab nahi mila, dobara try karein." }]);
+      const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q }) });
+      const raw = await r.text();
+      let d = null;
+      try { d = JSON.parse(raw); } catch { d = null; }
+      const reply = d && typeof d.reply === "string" && d.reply.trim() ? d.reply : null;
+      setMsgs((m) => [...m, { from: "ai", text: reply || localFallback(q) }]);
     } catch {
-      setMsgs((m) => [...m, { from: "ai", text: "Network masla hai — dobara try karein." }]);
+      setMsgs((m) => [...m, { from: "ai", text: localFallback(q) }]);
     }
     setBusy(false);
   }

@@ -21,7 +21,7 @@ import Bid from "@/models/Bid";
 //  - Mandi / weather / warehouse / loader / order / bid sawal → live data
 //  - Aam sawal (duniya, maths, joke, koi bhi ek sentence) → USI ka jawab:
 //    pehle deterministic aam jawab (maths, mashhoor aam sawal), phir agar
-//    server par OPENAI_API_KEY set ho to model se; warna message ko quote
+//    koi external AI API NAHI — har jawab local hai ya live Atlas data
 //    karke USI ke baare mein ek wazeh sawal — kabhi bhi apni marzi ka
 //    stock message nahi.
 // Matching hamesha WORD BOUNDARY par hoti hai: "price" ke andar "rice"
@@ -209,30 +209,158 @@ const JOKES = [
 ];
 
 // ---------- main handler ----------
+// ASAL BUG (live, 10 Dec 2026): purana handler SAB SE PEHLE connectDB()
+// aur Listing/Stock/Mandi queries chalata tha — baghair kisi try/catch
+// ke. Database se rabta ek baar bhi fail hota (Atlas / env / connection)
+// to poora POST 500 ho jata, client ka r.json() fail hota, aur HAR
+// message — salaam, "etc", pehchan, aam sawal, sab — ek hi
+// "Network masla hai" ban jata, halanke un mein se zyada tar ko database
+// chahiye hi nahi tha.
+// NAYA TAREEQA — do hisse:
+//  (1) LOCAL jawab: salaam, shukria, "etc", pehchan, alvida, maths, aam
+//      maloomat (capital waghera) aur joke — ye baghair database aur
+//      baghair kisi external AI API ke milte hain, is liye ye KABHI
+//      fail nahi hote.
+//  (2) LIVE DATA jawab: crop/stock/order/loader waghera Atlas se —
+//      lekin hamesha try/catch ke andar; database fail ho to bhi jawab
+//      JSON mein, ISI message ke baare mein aata hai — kabhi 500 nahi,
+//      kabhi generic network error nahi.
 export async function POST(req) {
-  await connectDB();
-  const session = await getSessionUser();
-  const body = await req.json().catch(() => ({}));
-  const message = String(body.message || "").trim();
+  let message = "";
+  try {
+    const body = await req.json().catch(() => ({}));
+    message = String(body.message || "").trim();
+  } catch {
+    message = "";
+  }
   if (!message) return NextResponse.json({ reply: "Aap ne koi message nahi bheja — jo poochna hai, wo likh kar bhejein, main usi ka jawab doon ga." });
   const lang = detectLang(message);
   const q = ` ${message.toLowerCase()} `;
   const qFlat = message.toLowerCase();
 
-  const me = session ? await User.findById(session.sub).lean() : null;
-  const myName = me?.name || "dost";
-
-  const listings = await Listing.find({ status: "active" })
-    .populate("seller", "name city")
-    .populate("warehouse", "name city")
-    .lean();
-  const stock = await Stock.find({}).populate("warehouse", "name city").populate("owner", "name").lean();
-  const mandi = await MandiRate.find({}).lean();
-
   const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam"].includes(words(message)[0] || "");
   const done = (reply) => NextResponse.json({
     reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
   });
+
+  // Session sirf httpOnly cookie + JWT se milta hai — is ke liye database
+  // NAHI chahiye, aur JWT ke andar user ka naam aur role pehle se hote
+  // hain. Is liye pehchan wale jawab database ke baghair bhi mil sakte hain.
+  let session = null;
+  try { session = await getSessionUser(); } catch { session = null; }
+  const sessionName = session?.name || "dost";
+
+  // ---- HISSA 1: LOCAL jawab (koi database, koi external API nahi) ----
+  if (isGreetingOnly(message)) {
+    return done(lang === "ur"
+      ? `وعلیکم السلام، ${sessionName}! میں AgriConnect کا AI Assistant ہوں۔ جو بھی پوچھنا ہے، بس لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔`
+      : lang === "roman"
+        ? `Walaikum Salam, ${sessionName}! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.`
+        : `Walaikum Salam, ${sessionName}! I am the AgriConnect AI Assistant. Write whatever you want to ask — I read your message and answer exactly that.`);
+  }
+  if (isThanksOnly(message)) {
+    return done(lang === "roman" || lang === "ur" ? "Khushi hui madad karke! Agar kisi aur cheez ke baare mein poochna ho to bas likh dein." : "You are welcome! If you want to ask about anything else, just write it.");
+  }
+  if (isEtcOnly(message)) {
+    return done(lang === "ur"
+      ? "آپ نے صرف \"وغیرہ\" (etc) لکھا ہے — یعنی \"اور اسی طرح کی باقی چیزیں\"۔ کون سی چیزوں کی بات ہو رہی ہے؟ جس فصل، rate یا بات کا ذکر تھا، وہ ایک جملے میں لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔"
+      : lang === "roman"
+        ? "Aap ne sirf \"etc\" likha hai — matlab \"aur isi tarah ki baqi cheezein\". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main aap ka message parh kar usi ka jawab doon ga."
+        : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence — I read your message and answer exactly that.");
+  }
+  // "main kaun hoon?" — pehle database se poori pehchan (email/sheher) ki
+  // koshish; database na mile to JWT wali pehchan (naam + role) hi jawab
+  // hai; login hi na ho to imaandari se wahi kehna hai. Har soorat mein
+  // jawab milta hai — error kabhi nahi.
+  if (/(main kaun|mein kaun|mai kaun|main kon|mera naam|mera name|who am i|میں کون|میرا نام)/.test(qFlat)) {
+    let full = null;
+    try {
+      await connectDB();
+      if (session) full = await User.findById(session.sub).lean();
+    } catch { full = null; }
+    const roleLabel = { farmer: "Farmer / Seller", buyer: "Buyer / Customer", loader: "Loader / Transporter", warehouse: "Warehouse Manager", admin: "Admin" };
+    if (full) {
+      const rl = roleLabel[full.role] || full.role;
+      return done(lang === "ur"
+        ? `آپ ${full.name} ہیں — آپ یہاں ${rl} کے طور پر رجسٹرڈ ہیں${full.city ? `، ${full.city} سے` : ""}۔ Email: ${full.email}۔`
+        : lang === "roman"
+          ? `Aap ${full.name} hain — aap yahan ${rl} ke tor par registered hain${full.city ? `, ${full.city} se` : ""}. Email: ${full.email}.`
+          : `You are ${full.name} — registered here as a ${rl}${full.city ? ` from ${full.city}` : ""}. Email: ${full.email}.`);
+    }
+    if (session) {
+      const rl = roleLabel[session.role] || session.role;
+      return done(lang === "roman" || lang === "ur"
+        ? `Aap ${session.name} hain — aap yahan ${rl} ke tor par login hain. (Is waqt database se aap ki baqi tafseel — email/sheher — nahi parh saka, lekin aap ki pehchan yehi hai.)`
+        : `You are ${session.name} — logged in here as a ${rl}. (I could not read the rest of your account details from the database just now, but this is your identity.)`);
+    }
+    return done(lang === "roman"
+      ? "Aap abhi login nahi hain, is liye main aap ka naam ya account nahi dekh sakta. Login kar lein — phir yehi sawal poochein, main aap ke account se bata doon ga."
+      : "You are not logged in right now, so I cannot see your name or account. Log in first, then ask this again and I will answer from your account.");
+  }
+  if (/(aap kaun|tum kaun|tum kon|aap kon|who are you|tumhara naam|aap ka naam|your name|آپ کون|تم کون)/.test(qFlat)) {
+    return done(lang === "ur"
+      ? `میں AgriConnect کا AI Assistant ہوں، ${sessionName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
+      : lang === "roman"
+        ? `Main AgriConnect ka AI Assistant hoon, ${sessionName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, kya poochna hai?`
+        : `I am the AgriConnect AI Assistant, ${sessionName}. My job is to read your message and answer exactly that — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
+  }
+  if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
+    return done(lang === "roman" || lang === "ur"
+      ? `Allah Hafiz, ${sessionName}! Apna khayal rakhein — jab bhi kisi cheez ki zaroorat ho, bas wapas aa kar yahan likh dein.`
+      : `Allah Hafiz, ${sessionName}! Take care — whenever you need anything, just come back and write here.`);
+  }
+  if (isAckOnly(message)) {
+    return done(lang === "roman" || lang === "ur"
+      ? "Theek hai! Agar aur kuch zehen mein aaye — koi fasal, aap ka order, ya koi bhi sawal — bas yahan likh dein, main usi ka jawab doon ga."
+      : "Alright! If anything else comes to mind — a crop, your order, or any question at all — just write it here and I will answer that.");
+  }
+  if (/(kya kar rahe|kya kar raha|what are you doing)/.test(qFlat)) {
+    return done(lang === "roman" || lang === "ur"
+      ? `Main yahin hoon, ${sessionName} — aap jo bhi likhein, us ka jawab dene ke liye hazir hoon. Bas likh dein.`
+      : `I am right here, ${sessionName} — ready to answer whatever you write. Just write it.`);
+  }
+  if (/(kya haal|kya hal|haal hai|hal hai|kaise ho|kese ho|how are you|کیسے ہو|کیا حال)/.test(qFlat)) {
+    return done(lang === "roman" || lang === "ur"
+      ? `Main bilkul theek hoon, shukria ${sessionName}! Aap batayein, main aap ki kya madad karoon?`
+      : `I am doing well, thank you ${sessionName}! How can I help you?`);
+  }
+  // Maths, aam maloomat aur joke bhi LOCAL hain — database se pehle.
+  {
+    const arith = tryArithmetic(message);
+    if (arith) return done(`${arith.expr} = ${arith.value}`);
+    for (const [re, fact] of GENERAL_FACTS) {
+      if (re.test(qFlat)) return done(fact);
+    }
+    if (/(joke|lateefa|latifa|hansi|funny|مزاح|لطیفہ)/.test(qFlat)) {
+      return done(JOKES[message.length % JOKES.length]);
+    }
+  }
+
+  // ---- HISSA 2: LIVE DATA (Atlas) — hamesha try/catch ke andar ----
+  let me = null;
+  let listings = [];
+  let stock = [];
+  let mandi = [];
+  try {
+    await connectDB();
+    me = session ? await User.findById(session.sub).lean() : null;
+    listings = await Listing.find({ status: "active" })
+      .populate("seller", "name city")
+      .populate("warehouse", "name city")
+      .lean();
+    stock = await Stock.find({}).populate("warehouse", "name city").populate("owner", "name").lean();
+    mandi = await MandiRate.find({}).lean();
+  } catch {
+    // Database se rabta nahi hua — phir bhi jawab ISI message ke baare
+    // mein, JSON mein, baghair kisi generic network error ke. Ghalat
+    // number dene se behtar hai imaandari se ye kehna.
+    return done(lang === "roman" || lang === "ur"
+      ? `Aap ka message parh liya hai: "${message}" — is ka jawab live data (stock / rates / aap ke account) se aata hai, aur is waqt database se rabta nahi ho raha, is liye main andazay se koi number nahi doon ga. Thodi der baad yehi message dobara bhejein. Aur haan — salaam, pehchan, maths ya aam sawal (jaise Pakistan ka capital) ho to wo main baghair database ke bhi foran bata deta hoon.`
+      : `I read your message: "${message}" — its answer comes from the live data (stock / rates / your account), and the database cannot be reached right now, so I will not guess a number. Please send the same message again in a little while. And yes — a greeting, who you are, maths, or a general question (like the capital of Pakistan) I can answer right away without the database.`);
+  }
+  const myName = me?.name || sessionName;
+
+  try {
 
   // 1) Salaam → sirf salaam ka jawab.
   if (isGreetingOnly(message)) {
@@ -514,31 +642,13 @@ export async function POST(req) {
   if (/(joke|lateefa|latifa|hansi|funny|مزاح|لطیفہ)/.test(qFlat)) {
     return done(JOKES[message.length % JOKES.length]);
   }
-  // (d) Agar server par OPENAI_API_KEY set hai to model se USI message
-  // ka jawab — live snapshot sirf AgriConnect sawalon ke liye context hai.
-  if (process.env.OPENAI_API_KEY) {
-    try {
-      const cropLines = listings.slice(0, 30).map((l) => `${l.crop} | ${l.quantityKg} kg | Rs. ${l.pricePerKg}/kg | ${l.city} | farmer ${l.seller?.name || ""} | freshness ${l.freshness}%`).join("\n");
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-          messages: [
-            { role: "system", content: "You are the AgriConnect AI Assistant in Pakistan. READ the user's message and answer THAT message, whatever it is. General questions get direct correct answers from your own knowledge. AgriConnect questions (crops, stock, prices, mandi, loaders, warehouses, orders, payments) are answered ONLY from the live snapshot in the user message — never invent numbers. Answer only what was asked; do not add unasked stock lists. Reply in the user's language/script (English, Roman Urdu, Urdu script, or Hindi). Keep it friendly and short." },
-            { role: "user", content: `The user wrote: "${message}"\n\nLIVE SNAPSHOT (AgriConnect database, just now):\nActive listings:\n${cropLines || "none"}\nMandi rates: ${mandi.map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") || "none"}\nThe person writing: ${me ? `${me.name}, a ${me.role}${me.city ? ` from ${me.city}` : ""}` : "a visitor who is not logged in"}.\n\nAnswer the user's message now.` },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.choices?.[0]?.message?.content?.trim();
-        if (text) return done(text);
-      }
-    } catch {
-      // model fail ho to neeche wala message-specific jawab chalega
-    }
-  }
+  // (d) Koi external AI API NAHI hai — jaan boojh kar. Pehle yahan ek
+  // optional OpenAI call tha; wahi is assistant ki sab se kamzor kadi
+  // thi (key missing / API down = jawab gayab). Ab har aam sawal ka
+  // jawab ya to upar wale LOCAL hisse se aata hai, ya neeche wale
+  // message-specific jawab se — hamesha isi server par, Atlas ke live
+  // data ke saath ya baghair data ke. User ka message aur farmers ka
+  // data kisi bahar ki service ko NAHI bheja jata.
   // (e) Aakhri rasta — kabhi bhi apni marzi ka stock message NAHI.
   // User ke APNE message ko quote karke usi ke baare mein jawab/sawal:
   // ek statement par usi statement ka iqraar, sawal par usi sawal ke
@@ -559,4 +669,12 @@ export async function POST(req) {
   return done(lang === "roman" || lang === "ur"
     ? `Aap ne kaha: "${message}" — samajh gaya, note kar liya. Is ke baare mein aap kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`
     : `You said: "${message}" — noted, I read it exactly as you wrote it. What would you like to know about it? Write it in one sentence — or write the name of a crop and I will check the live stock and tell you about that crop.`);
+  } catch {
+    // Live-data wale hisse mein koi bhi exception aaye — jawab phir bhi
+    // JSON mein, ISI message ke baare mein aata hai. Kabhi 500 nahi,
+    // kabhi generic network error nahi.
+    return done(lang === "roman" || lang === "ur"
+      ? `Aap ka message parh liya hai: "${message}" — is par live data wala jawab is waqt nahi ban saka. Yehi message ek baar phir bhejein, ya kisi fasal ka naam likh kar bhejein — main usi ka jawab doon ga. Salaam, pehchan, maths ya aam sawal ho to wo main baghair data ke bhi foran bata deta hoon.`
+      : `I read your message: "${message}" — I could not build the live-data answer for it just now. Send the same message once more, or write the name of a crop — I will answer exactly that. A greeting, who you are, maths or a general question I can answer right away without any data.`);
+  }
 }
