@@ -35,11 +35,77 @@ import Bid from "@/models/Bid";
 void Warehouse;
 
 // ---------- language ----------
+// Automatic language detection: Urdu script, Roman Urdu, English,
+// ya mixed. Hamesha NORMALIZED text par chalti hai (misspelling map
+// ke baad) — "kitny crops hen" mein kitny→kitne aur hen→hain ho
+// chuke hote hain, is liye ghalat spelling par bhi zabaan sahi
+// pehchani jati hai aur jawab USI zabaan mein aata hai.
+const ROMAN_URDU_WORDS = new Set([
+  "hai", "hain", "ho", "mein", "me", "mujhe", "mera", "meri", "mere", "tum", "aap", "kaun", "kon",
+  "batao", "bataein", "bataiye", "kitna", "kitne", "kitni", "kya", "chahiye", "wala", "wali", "karo",
+  "karna", "nahi", "nahin", "ka", "ki", "ke", "fasal", "faslein", "gandum", "gehu", "gehun", "chawal",
+  "tamatar", "aloo", "pyaz", "makai", "kahan", "kab", "kyun", "kiun", "milega", "mil", "salaam", "salam",
+  "assalam", "alaikum", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise", "haal", "hal", "theek",
+  "acha", "achha", "kuch", "sakta", "sakti", "hoga", "hogi", "rahe", "raha", "rahi", "liye", "bhi", "aur",
+  "se", "par", "ko", "ne", "ye", "yeh", "wo", "woh", "bare", "baare", "bech", "bechna", "kharid", "khareed",
+  "khareedna", "boliye", "bol", "sawal", "apse", "aapko", "mujh", "ham", "hum", "kabhi", "abhi", "bhai",
+  "yaar", "dost", "zaroor", "bilkul", "samajh", "samjhao", "samjhayen", "bhej", "likh", "likhein", "poochna",
+  "poochein", "madad", "kheti", "khet", "faslon", "qeemat", "sasta", "mehnga", "taaza",
+]);
+
 function detectLang(text) {
-  if (/[؀-ۿ]/.test(text)) return "ur";
-  const t = ` ${text.toLowerCase()} `;
-  if (/( hai| hain| ho | mein| mujhe| mera| meri| mere| tum| aap| kaun| kon | batao| kitna| kitne| kitni| kya | chahiye| wala| wali| karo| nahi | ka hai| ki hai| fasal| gandum| gehu| chawal| tamatar| aloo| pyaz| makai| kahan| kab | kyun| milega| salaam| salam| assalam| alaikum| allah| hafiz| shukria| kaisa| kaise| haal| theek| acha| kuch| sakta| hoga| rahe| raha| liye| bhi | aur | se | par | ko | ne | ye | wo )/.test(t)) return "roman";
+  const raw = String(text || "");
+  // Urdu script (Arabic block) kahin bhi ho to jawab Urdu script mein.
+  if (/[؀-ۿݐ-ݿ]/.test(raw)) return "ur";
+  const ws = words(raw);
+  if (!ws.length) return "en";
+  let romanHits = 0;
+  for (const w of ws) if (ROMAN_URDU_WORDS.has(w)) romanHits += 1;
+  // Ek bhi mazboot Roman Urdu lafz (mujhe / batao / bare / mein ke
+  // saath) ya kul alfaz ka teesra hissa Roman Urdu ho to Roman Urdu.
+  // Warna English — "How are you?" / "What is JavaScript?" kabhi
+  // Roman Urdu nahi bante kyunke un ka koi lafz is list mein nahi.
+  if (romanHits >= 2 || (romanHits >= 1 && ws.length <= 4)) return "roman";
+  if (romanHits / ws.length >= 0.3) return "roman";
   return "en";
+}
+
+/** Client se aayi conversation history ko mehfooz, saaf shakal mein
+ * badalta hai: sirf pichli 12 baatein, har ek 1000 akshar tak,
+ * role sirf "user" ya "assistant". History DATA hai, instruction
+ * nahi — system prompt isey kabhi usool nahi banata. */
+function cleanHistory(body) {
+  const h = Array.isArray(body?.history) ? body.history : [];
+  const out = [];
+  for (const m of h.slice(-12)) {
+    const roleRaw = String(m?.role || m?.from || "").toLowerCase();
+    const role = roleRaw === "user" || roleRaw === "me" ? "user" : roleRaw === "assistant" || roleRaw === "ai" ? "assistant" : null;
+    const content = String(m?.content || m?.text || "").trim().slice(0, 1000);
+    if (role && content) out.push({ role, content });
+  }
+  return out;
+}
+
+/** History se aakhri zikr-shuda fasal nikalta hai — follow-up sawalon
+ * ("What about its price?", "uski qeemat kya hai?") mein "its/uski"
+ * ka matlab yehi fasal hai. Sirf USER ke messages dekhe jate hain. */
+function cropFromHistory(history, known) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role !== "user") continue;
+    const found = findCrop(applyMisspellings(history[i].content), known);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Follow-up hai ya nahi: "its / it / that / uski / iski / us" jaisi
+ * ishara-alfaz, ya "what about …", ya sirf "aur price?" jaisi aadhi
+ * baat — jab asal fasal is message mein na ho. */
+function isFollowUp(qFlat) {
+  return /\b(its|it|that one|this one|the same)\b/.test(qFlat)
+    || /(uski|iski|us ka|is ka|uski qeemat|iski qeemat|us ka rate|is ka rate)/.test(qFlat)
+    || /^(what about|how about|aur|phir|اور)/.test(qFlat.trim())
+    || /(growing season|season|mosam|mausam) (kya|kab|hai)/.test(qFlat);
 }
 
 function words(raw) {
@@ -161,6 +227,10 @@ const CROP_SYNONYMS = {
   sunflower: ["surajmukhi", "سورج مکھی"],
 };
 const EXTRA_CROPS = ["Mango", "Banana", "Apple", "Orange", "Lemon", "Garlic", "Ginger", "Sugarcane", "Cotton", "Chillies", "Mustard", "Barley", "Peas", "Chickpeas", "Lentils", "Sunflower"];
+// Database ke baghair bhi pehchani jaane wali faslein — aam maloomat
+// wale sawal (masalan اردو میں "مجھے گندم کے بارے میں معلومات دیں")
+// HISSA 1 mein hi jawab pate hain, chahe live data us waqt na mile.
+const STATIC_KNOWN_CROPS = ["Wheat", "Rice", "Corn", "Tomatoes", "Potatoes", "Onions", ...EXTRA_CROPS];
 
 function cropVariants(name) {
   const n = name.toLowerCase();
@@ -189,6 +259,21 @@ const FUZZY_STOP = new Set([
   "fasal", "faslein", "stock", "mandi", "kya", "hai", "hain", "kitna", "kitne", "kitni", "kaun",
   "kon", "batao", "available", "chahiye", "wala", "wali", "mein", "kahan", "kab", "kyun", "kaise",
   "user", "users", "total", "abhi", "sab", "acha", "warehouse", "city", "sheher", "live", "data",
+  "what", "when", "where", "which", "who", "how", "mera", "meri", "mere", "sawal", "apse", "aik", "ek",
+  "hmm", "gg", "blk", "btaye", "bataein", "or", "aur", "boliye", "bolo", "kuch", "bhi", "tum", "mujhe", "please",
+  "nice", "good", "love", "like", "want", "need", "know", "think", "very", "much", "just", "also", "well",
+  "yeah", "wow", "cool", "great", "bhai", "dost", "yaar", "zaroor", "bilkul", "shukria", "thanks", "sorry",
+  // Sawal wale aam alfaz bhi fuzzy se bahar hain: "season" ghalti se
+  // Mustard ke "sarson" se distance-2 par ja milta tha, is liye
+  // "What is its growing season?" ka jawab Wheat ki bajaye Mustard
+  // ban sakta tha — ye alfaz kabhi fasal ke naam nahi hote.
+  "season", "seasons", "growing", "grow", "about", "tell", "give", "show", "information", "details", "detail",
+  "purchase", "buying", "selling", "please", "today", "tomorrow", "production", "improve", "better", "farming",
+  "question", "answer", "something", "anything", "everything", "really", "little", "other", "another", "first",
+  "learn", "study", "school", "student", "teacher", "morning", "evening", "yesterday", "nothing", "where",
+  // "bare" (کے بارے میں = about) Barley se distance-2 par milta tha —
+  // har "ke bare mein batao" wali baat ghalti se Barley ban sakti thi.
+  "bare", "baare",
 ]);
 
 function findCrop(q, known) {
@@ -203,14 +288,20 @@ function findCrop(q, known) {
     if (w.length < 4 || FUZZY_STOP.has(w) || !/^[a-z]+$/.test(w)) continue;
     let best = null;
     let bestD = 3;
+    let bestV = "";
     for (const crop of known) {
       for (const v of cropVariants(crop)) {
         if (v.length < 4 || !/^[a-z]+$/.test(v)) continue;
         const d = levenshtein(w, v);
-        if (d < bestD) { bestD = d; best = crop; }
+        if (d < bestD) { bestD = d; best = crop; bestV = v; }
       }
     }
-    if (best && bestD <= 2) return best;
+    // Distance 1 hamesha theek hai ("rise"->rice, "tamato"->tomato).
+    // Distance 2 SIRF tab, jab pehla akshar bhi milta ho ("weet"->
+    // wheat) — warna "mera" Banana ke "kela" se ja milta tha aur
+    // "what" (jo ab stopword bhi hai) Wheat ban jata tha: user ne
+    // fasal boli hi nahi aur AI fasal ka jawab de deta tha.
+    if (best && (bestD <= 1 || (bestD === 2 && bestV[0] === w[0]))) return best;
   }
   return null;
 }
@@ -254,6 +345,46 @@ function isEtcOnly(raw) {
   if (ws.length === 0 || ws.length > 3) return false;
   const etcWords = new Set(["etc", "et", "cetera", "vagera", "vagaira", "wagera", "wagaira", "وغیرہ", "وغیره"]);
   return ws.every((w) => etcWords.has(w));
+}
+
+// ---------- casual chat: filler aur "mera aik sawal hai" ----------
+// User kabhi kabhi sirf baat shuru karta hai — "hmm", "gg blk",
+// "or btaye", "what", ya "mera aik sawal h apse". Ye koi fasal ka
+// sawal NAHI hai: jawab ek chhoti, fitri line hai, jaise ek insaan
+// chat mein kehta hai — na template, na crop ka lecture, aur kisi
+// aisi fasal ka zikr to bilkul nahi jo user ne boli hi na ho.
+const VAGUE_WORDS = new Set([
+  "hmm", "hm", "hmmm", "umm", "um", "uh", "huh", "gg", "blk", "or", "aur",
+  "btaye", "bataein", "bataiye", "boliye", "bolo", "what", "acha", "ok", "okay",
+]);
+
+function isVagueOnly(raw) {
+  const ws = words(raw);
+  if (ws.length === 0 || ws.length > 3) return false;
+  return ws.every((w) => VAGUE_WORDS.has(w));
+}
+
+/** "Mera aik sawal h apse" — user sirf ye keh raha hai ke use kuch
+ * poochna hai; asal sawal abhi aaya hi nahi. Jawab sirf itna hai:
+ * "Ji, zaroor — apna sawal likh dein." Koi fasal invent nahi hoti.
+ * (Agar usi message mein asal sawal bhi ho — "mera sawal hai, wheat
+ * kitna hai?" — to ye gate NAHI lagta; sawal aage route hota hai.) */
+function isQuestionAnnouncement(qFlat, raw) {
+  if (words(raw).length > 7) return false;
+  if (/(kitna|kitne|kitni|kahan|kab|kyun|kaise|price|rate|chahiye|milega|stock|order|boli|bid|mandi|loader|warehouse)/.test(qFlat)) return false;
+  return /(mera (aik|ek) sawal|aik sawal|ek sawal|mera sawal|sawal poochna|kuch poochna|i have a question|i have one question|one question|میرا ایک سوال|ایک سوال)/.test(qFlat);
+}
+
+function announcementReply(lang) {
+  if (lang === "ur") return "جی، ضرور — اپنا سوال لکھ دیں، میں جواب دوں گا۔";
+  if (lang === "roman") return "Ji, zaroor — apna sawal likh dein, main jawab doon ga.";
+  return "Of course — please write your question, and I will answer it.";
+}
+
+function vagueReply(lang) {
+  if (lang === "ur") return "جی، بولیے — کیا پوچھنا ہے؟";
+  if (lang === "roman") return "Ji, boliye — kya poochna hai?";
+  return "Yes — what would you like to ask?";
 }
 
 function isAckOnly(raw) {
@@ -321,6 +452,189 @@ const JOKES = [
   "What do you call a wheat field that tells jokes? A real corn-y comedian — sirf gandum wala version! 😄",
 ];
 
+// ---------- aam ilm (general knowledge) — bina key ke bhi sahi jawab ----------
+// Ye woh aam sawal hain jo user ne khud test kiye hain: artificial
+// intelligence, JavaScript, farming, fasal ki paidawar, gandum ki
+// maloomat. Jawab har zabaan mein alag hai taake reply hamesha user
+// ki apni zabaan mein aaye. Ye aam ilm hai, AgriConnect ka data
+// NAHI — is mein koi price / quantity invent nahi hoti.
+function aiDefinitionReply(lang) {
+  if (lang === "ur") return "مصنوعی ذہانت (Artificial Intelligence) وہ ٹیکنالوجی ہے جس میں کمپیوٹر اور مشینیں انسان کی طرح سوچنے، سیکھنے اور فیصلے کرنے کی صلاحیت حاصل کرتی ہیں — جیسے آواز پہچاننا، زبان سمجھنا اور تصویروں کو پہچاننا۔ میں خود بھی اسی ٹیکنالوجی کی ایک مثال ہوں۔";
+  if (lang === "roman") return "Artificial Intelligence (AI) wo technology hai jis mein computer aur machines insaan ki tarah sochna, seekhna aur faislay karna seekh jati hain — jaise awaz pehchanna, zabaan samajhna aur tasveerein pehchanna. Main khud bhi isi technology ki ek misaal hoon.";
+  return "Artificial Intelligence (AI) is technology that lets computers and machines learn, reason and make decisions in a human-like way — for example understanding language, recognising voices and images, and answering questions. I am an example of it myself.";
+}
+
+function jsDefinitionReply(lang) {
+  if (lang === "ur") return "JavaScript ایک پروگرامنگ زبان ہے جو ویب سائٹس کو interactive بنانے کے لیے استعمال ہوتی ہے۔ HTML سے صفحے کا ڈھانچہ بنتا ہے، CSS سے اس کی خوبصورتی، اور JavaScript سے اس میں حرکت اور زندگی آتی ہے — جیسے بٹن دبانے پر کچھ ہونا، فارم چیک ہونا، یا بغیر صفحہ reload کیے نئی معلومات آنا۔ یہ براؤزر میں بھی چلتی ہے اور Node.js کے ذریعے سرور پر بھی۔";
+  if (lang === "roman") return "JavaScript aik programming language hai jo websites ko interactive banane ke liye use hoti hai. HTML se page ka structure banta hai, CSS se us ki khoobsurti, aur JavaScript se us mein harkat aur zindagi aati hai — jaise button dabane par kuch hona, form check hona, ya baghair page reload kiye nayi maloomat aana. Ye browser mein bhi chalti hai aur Node.js ke zariye server par bhi.";
+  return "JavaScript is a programming language that makes websites interactive. HTML gives a page its structure, CSS gives it style, and JavaScript gives it behaviour — things happening when you tap a button, forms being checked, and new information loading without refreshing the page. It runs in the browser and, through Node.js, on servers too.";
+}
+
+function farmingReply(lang) {
+  if (lang === "ur") return "کھیتی باڑی (farming) سے مراد فصلیں اگانا اور مویشی پالنا ہے تاکہ خوراک اور خام مال حاصل ہو۔ اس میں زمین کی تیاری، بیج بونا، پانی دینا (آبپاشی)، کھاد ڈالنا، کیڑوں سے حفاظت اور فصل کاٹنا شامل ہے۔ پاکستان میں گندم، چاول، مکئی، کپاس اور گنا بڑی فصلیں ہیں۔ کسی ایک فصل کے بارے میں تفصیل چاہیے تو اس کا نام لکھ دیں — اور اگر آپ AgriConnect پر اس کی live قیمت اور stock جاننا چاہتے ہیں تو وہ بھی live data سے بتا دوں گا۔";
+  if (lang === "roman") return "Farming (kheti baari) ka matlab hai faslein ugana aur maveshi paalna taake khoraak aur khaam maal mile. Is mein zameen ki tayyari, beej bona, pani dena (aabpashi), khaad daalna, keeron se hifazat aur fasal kaatna shamil hai. Pakistan mein Wheat, Rice, Corn, Cotton aur Sugarcane bari faslein hain. Kisi ek fasal ki tafseel chahiye to us ka naam likh dein — aur AgriConnect par us ki live price aur stock bhi main live data se bata doon ga.";
+  return "Farming is growing crops and raising livestock for food and raw materials. It covers preparing the land, sowing seed, watering (irrigation), fertilising, protecting crops from pests, and harvesting. In Pakistan the major crops are wheat, rice, corn, cotton and sugarcane. If you want detail on one crop, just name it — and I can also check its live price and stock on AgriConnect.";
+}
+
+function improveProductionReply(lang) {
+  if (lang === "ur") return "فصل کی پیداوار بہتر کرنے کے اہم طریقے:\n• اچھا اور تصدیق شدہ بیج استعمال کریں\n• بوائی سے پہلے مٹی کا ٹیسٹ کرائیں اور اس کے مطابق کھاد دیں\n• وقت پر اور مناسب پانی دیں — زیادہ پانی بھی نقصان کرتا ہے\n• کیڑوں اور بیماریوں کی باقاعدہ نگرانی کریں\n• فصل کی تبدیلی (crop rotation) کریں تاکہ مٹی کی طاقت بحال رہے\n• موسم کی پیشگوئی دیکھ کر بوائی اور کٹائی کا وقت طے کریں\nکس فصل کی پیداوار کی بات ہو رہی ہے؟ نام لکھیں تو اسی کے حساب سے مزید مخصوص مشورہ دوں۔";
+  if (lang === "roman") return "Fasal ki paidawar behtar karne ke ahem tareeqe:\n• Acha aur certified beej istemal karein\n• Bonaai se pehle mitti ka test karayein aur us ke mutabiq khaad dein\n• Waqt par aur munasib pani dein — zyada pani bhi nuqsan karta hai\n• Keeron aur bimariyon ki baqaida nigrani karein\n• Crop rotation karein taake mitti ki taaqat bahaal rahe\n• Mausam ki peshangoi dekh kar bonaai aur katai ka waqt tay karein\nKis fasal ki paidawar ki baat ho rahi hai? Naam likhein to usi ke hisaab se mazeed makhsoos mashwara doon.";
+  return "Practical ways to improve crop production:\n• Use good, certified seed\n• Test your soil before sowing and fertilise according to the result\n• Irrigate on time and in the right amount — too much water also harms the crop\n• Monitor regularly for pests and disease and act early\n• Rotate crops so the soil recovers its strength\n• Time sowing and harvesting around the weather forecast\nWhich crop are you growing? Name it and I can make this more specific.";
+}
+
+/** Ek fasal ke baare mein AAM maloomat (growing season waghera) —
+ * ye aam ilm hai, live price NAHI. Live price hamesha database se
+ * alag se aati hai (follow-up handler dekho). */
+function cropKnowledgeReply(cropName, lang, topic) {
+  const n = String(cropName || "").toLowerCase();
+  const isWheat = /wheat|gandum/.test(n);
+  const isRice = /rice|chawal/.test(n);
+  if (topic === "season" || topic === "general") {
+    if (isWheat) {
+      if (lang === "ur") return "گندم (Wheat) ربیع کی فصل ہے۔ پاکستان میں اس کی بوائی عام طور پر اکتوبر کے آخر سے دسمبر تک ہوتی ہے اور کٹائی مارچ کے آخر سے مئی تک ہوتی ہے۔ اسے ٹھنڈا موسم پسند ہے — انکرن کے لیے تقریباً 15–20°C اور دانہ بھرنے کے وقت معتدل موسم بہترین رہتا ہے۔";
+      if (lang === "roman") return "Gandum (Wheat) Rabi ki fasal hai. Pakistan mein is ki bonaai aam tor par October ke aakhir se December tak hoti hai aur katai March ke aakhir se May tak hoti hai. Ise thanda mausam pasand hai — ankur ke liye taqreeban 15–20°C aur dana bharne ke waqt mutadil mausam behtareen rehta hai.";
+      return "Wheat is a Rabi (winter) crop. In Pakistan it is usually sown from late October to December and harvested from late March to May. It likes cool weather — around 15–20°C for germination, and mild weather while the grain fills.";
+    }
+    if (isRice) {
+      if (lang === "ur") return "چاول (Rice) خریف کی فصل ہے۔ پاکستان میں پنیری مئی–جون میں تیار ہوتی ہے، فصل جون–جولائی میں منتقل ہوتی ہے اور کٹائی اکتوبر–نومبر میں ہوتی ہے۔ اسے گرم موسم اور وافر پانی چاہیے۔";
+      if (lang === "roman") return "Chawal (Rice) Kharif ki fasal hai. Pakistan mein paneeri May–June mein tayyar hoti hai, fasal June–July mein muntaqil hoti hai aur katai October–November mein hoti hai. Ise garam mausam aur wafir pani chahiye.";
+      return "Rice is a Kharif (summer) crop. In Pakistan the nursery is prepared in May–June, transplanting happens in June–July, and harvesting is in October–November. It needs warm weather and plenty of water.";
+    }
+    // Baqi tamam maloom faslon ki ASAL season / kasht maloomat —
+    // Wheat aur Rice ki tarah har fasal ka apna jawab hai (season,
+    // bonaai / katai ke mahine, mausam, mitti, pani aur bunyadi
+    // kasht mashwara), teeno zabanon mein. Order ehtiyat se rakha
+    // hai: Chickpeas Peas se pehle hai kyunke "chickpeas" mein
+    // "peas" aata hai.
+    const KNOWLEDGE = [
+      [/corn|maize|makai/, {
+        en: "Corn (Maize) is mainly a Kharif crop in Pakistan, with an important spring crop too. Spring sowing is in February–March (harvest May–June) and Kharif sowing is in June–July (harvest October–November); the crop matures in about 90–120 days. It needs warm weather (about 20–30°C), fertile well-drained loam, and steady water — especially at tasselling and grain-filling. Nitrogen is applied in split doses, and the field is kept weed-free in the first 4–5 weeks.",
+        roman: "Makai (Corn) Pakistan mein bunyadi tor par Kharif ki fasal hai, aur is ki baharia fasal bhi hoti hai. Baharia bonaai February–March mein (katai May–June) aur Kharif bonaai June–July mein hoti hai (katai October–November); fasal taqreeban 90–120 din mein tayyar hoti hai. Ise garam mausam (taqreeban 20–30°C), zarkhaiz aur achi nikasi wali domat mitti, aur musalsal pani chahiye — khaas tor par sittay nikalne aur dana bharne ke waqt. Nitrogen khaad kishton mein di jati hai aur pehle 4–5 hafton mein khet ko jari bootiyon se saaf rakha jata hai.",
+        ur: "مکئی (Corn) پاکستان میں بنیادی طور پر خریف کی فصل ہے اور اس کی بہاریہ فصل بھی ہوتی ہے۔ بہاریہ بوائی فروری–مارچ میں (کٹائی مئی–جون) اور خریف بوائی جون–جولائی میں ہوتی ہے (کٹائی اکتوبر–نومبر)؛ فصل تقریباً 90–120 دن میں تیار ہوتی ہے۔ اسے گرم موسم (تقریباً 20–30°C)، زرخیز اور اچھی نکاسی والی دومٹ مٹی اور مسلسل پانی چاہیے — خاص طور پر سٹے نکلنے اور دانہ بھرنے کے وقت۔ نائٹروجن کھاد قسطوں میں دی جاتی ہے اور پہلے 4–5 ہفتوں میں کھیت جڑی بوٹیوں سے صاف رکھا جاتا ہے۔",
+      }],
+      [/tomato|tamatar/, {
+        en: "Tomatoes in Pakistan's plains are mainly a winter–spring crop: the nursery is sown in September–October, seedlings are transplanted in October–November, and picking runs from December to April; a spring crop is nursed in January–February. Tomatoes need mild warm weather (about 20–30°C) and are damaged by frost. Grow them in well-drained fertile loam, give support (staking) as plants grow, water regularly without waterlogging, and mulch helps keep fruit clean and moisture even.",
+        roman: "Tamatar (Tomatoes) Pakistan ke maidani ilaqon mein bunyadi tor par sardiyon–bahar ki fasal hai: paneeri September–October mein boi jati hai, poday October–November mein muntaqil hote hain, aur chunai December se April tak chalti hai; bahar ki fasal ki paneeri January–February mein tayyar hoti hai. Tamatar ko mutadil garam mausam (taqreeban 20–30°C) chahiye aur pala (frost) ise nuqsan pohnchata hai. Ise zarkhaiz, achi nikasi wali domat mitti mein lagayein, podon ko sahara (staking) dein, baqaida pani dein lekin pani khara na honay dein, aur mulch se phal saaf aur nami barabar rehti hai.",
+        ur: "ٹماٹر (Tomatoes) پاکستان کے میدانی علاقوں میں بنیادی طور پر سردیوں–بہار کی فصل ہے: پنیری ستمبر–اکتوبر میں بوئی جاتی ہے، پودے اکتوبر–نومبر میں منتقل ہوتے ہیں اور چنائی دسمبر سے اپریل تک چلتی ہے؛ بہار کی فصل کی پنیری جنوری–فروری میں تیار ہوتی ہے۔ ٹماٹر کو معتدل گرم موسم (تقریباً 20–30°C) چاہیے اور پالا (frost) اسے نقصان پہنچاتا ہے۔ اسے زرخیز، اچھی نکاسی والی دومٹ مٹی میں لگائیں، پودوں کو سہارا (staking) دیں، باقاعدہ پانی دیں لیکن پانی کھڑا نہ ہونے دیں، اور ملچ سے پھل صاف اور نمی برابر رہتی ہے۔",
+      }],
+      [/potato|aloo/, {
+        en: "Potatoes are a Rabi crop in Pakistan's plains: the main autumn crop is planted in October–November and dug up in January–February, while in the hills planting is in spring (February–March) with harvest in June–July. Tubers form best in cool weather (about 15–20°C). Plant certified seed tubers in loose, well-drained sandy loam, earth up the rows as plants grow, irrigate lightly and regularly, and stop watering as the crop matures so the skins harden.",
+        roman: "Aloo (Potatoes) Pakistan ke maidani ilaqon mein Rabi ki fasal hai: khazan ki asal fasal October–November mein lagti hai aur January–February mein khodi jati hai, jabke pahari ilaqon mein bonaai bahar (February–March) mein aur katai June–July mein hoti hai. Aloo ki gathliyan thande mausam (taqreeban 15–20°C) mein sab se achi banti hain. Tasdeeq-shuda beej aloo ko naram, achi nikasi wali retli domat mitti mein lagayein, poday barhne par mitti charhayein (earthing up), halka aur baqaida pani dein, aur fasal pakne par pani rok dein taake chilka sakht ho jaye.",
+        ur: "آلو (Potatoes) پاکستان کے میدانی علاقوں میں ربیع کی فصل ہے: خزاں کی اصل فصل اکتوبر–نومبر میں لگتی ہے اور جنوری–فروری میں کھودی جاتی ہے، جبکہ پہاڑی علاقوں میں بوائی بہار (فروری–مارچ) میں اور کٹائی جون–جولائی میں ہوتی ہے۔ آلو کی گٹھلیاں ٹھنڈے موسم (تقریباً 15–20°C) میں سب سے اچھی بنتی ہیں۔ تصدیق شدہ بیج آلو کو نرم، اچھی نکاسی والی ریتلی دومٹ مٹی میں لگائیں، پودے بڑھنے پر مٹی چڑھائیں (earthing up)، ہلکا اور باقاعدہ پانی دیں، اور فصل پکنے پر پانی روک دیں تاکہ چھلکا سخت ہو جائے۔",
+      }],
+      [/onion|pyaz/, {
+        en: "Onions are a Rabi crop in Pakistan: the nursery is sown in October–November, seedlings are transplanted in December–January, and bulbs are harvested in April–May (Sindh also grows a Kharif crop transplanted in August–September). Onions start best in cool weather and need dry, sunny weather while bulbs mature. Grow them in fertile well-drained loam, water lightly and regularly, and stop irrigation when tops start falling so bulbs cure and store well.",
+        roman: "Pyaz (Onions) Pakistan mein Rabi ki fasal hai: paneeri October–November mein boi jati hai, poday December–January mein muntaqil hote hain, aur gathliyan April–May mein nikali jati hain (Sindh mein Kharif fasal bhi hoti hai jo August–September mein muntaqil hoti hai). Pyaz ki shuruaat thande mausam mein achi hoti hai aur gathliyan pakne ke waqt khushk, dhoop wala mausam chahiye. Ise zarkhaiz, achi nikasi wali domat mitti mein lagayein, halka aur baqaida pani dein, aur jab upar wale patay girne lagein to pani rok dein taake gathliyan achi tarah sookh kar store ho sakein.",
+        ur: "پیاز (Onions) پاکستان میں ربیع کی فصل ہے: پنیری اکتوبر–نومبر میں بوئی جاتی ہے، پودے دسمبر–جنوری میں منتقل ہوتے ہیں اور گٹھلیاں اپریل–مئی میں نکالی جاتی ہیں (سندھ میں خریف فصل بھی ہوتی ہے جو اگست–ستمبر میں منتقل ہوتی ہے)۔ پیاز کی شروعات ٹھنڈے موسم میں اچھی ہوتی ہے اور گٹھلیاں پکنے کے وقت خشک، دھوپ والا موسم چاہیے۔ اسے زرخیز، اچھی نکاسی والی دومٹ مٹی میں لگائیں، ہلکا اور باقاعدہ پانی دیں، اور جب اوپر والے پتے گرنے لگیں تو پانی روک دیں تاکہ گٹھلیاں اچھی طرح سوکھ کر store ہو سکیں۔",
+      }],
+      [/mango|aam/, {
+        en: "Mango is a perennial fruit tree, not a seasonal crop. In Pakistan it flowers in February–March and fruit is harvested from May to August, depending on variety (for example Sindhri in May–June and Chaunsa in July–August). New grafted trees are planted in the monsoon (July–August) or spring (February–March). Mango needs a hot tropical climate, deep well-drained soil, and protection from frost when young; mature trees need pruning after harvest, balanced fertiliser, and careful watering — heavy irrigation during flowering is avoided.",
+        roman: "Aam (Mango) aik derpa phal daar darakht hai, koi mosami fasal nahi. Pakistan mein is par February–March mein phool aate hain aur phal May se August tak toota jata hai, qism ke hisaab se (masalan Sindhri May–June mein aur Chaunsa July–August mein). Naye qalam-shuda poday monsoon (July–August) ya bahar (February–March) mein lagaye jate hain. Aam ko garam aab-o-hawa, gehri aur achi nikasi wali mitti chahiye, aur chhote podon ko palay se bachana parta hai; bare darakhton ki katai ke baad tarash, mutawazan khaad aur ehtiyat se pani diya jata hai — phoolon ke waqt zyada pani se parhez kiya jata hai.",
+        ur: "آم (Mango) ایک دیرپا پھل دار درخت ہے، کوئی موسمی فصل نہیں۔ پاکستان میں اس پر فروری–مارچ میں پھول آتے ہیں اور پھل مئی سے اگست تک توڑا جاتا ہے، قسم کے حساب سے (مثلاً سندھڑی مئی–جون میں اور چونسا جولائی–اگست میں)۔ نئے قلم شدہ پودے مون سون (جولائی–اگست) یا بہار (فروری–مارچ) میں لگائے جاتے ہیں۔ آم کو گرم آب و ہوا، گہری اور اچھی نکاسی والی مٹی چاہیے، اور چھوٹے پودوں کو پالے سے بچانا پڑتا ہے؛ بڑے درختوں کی کٹائی کے بعد تراش، متوازن کھاد اور احتیاط سے پانی دیا جاتا ہے — پھولوں کے وقت زیادہ پانی سے پرہیز کیا جاتا ہے۔",
+      }],
+      [/banana|kela/, {
+        en: "Banana is a perennial crop in Pakistan (mainly Sindh). Suckers are planted in February–March or September–October, and the first bunch is harvested about 12–15 months after planting; after that ratoon crops keep coming. Banana needs a warm, frost-free climate (about 25–30°C), rich well-drained loam, and plenty of water and fertiliser throughout the year. Plants need protection from strong wind, and only one or two healthy suckers are kept per mat for the next crop.",
+        roman: "Kela (Banana) Pakistan (khaas tor par Sindh) mein aik derpa fasal hai. Is ke poday (suckers) February–March ya September–October mein lagaye jate hain, aur pehla guccha taqreeban 12–15 mahine baad kat-ta hai; us ke baad ratoon faslein aati rehti hain. Kele ko garam, palay se mehfooz aab-o-hawa (taqreeban 25–30°C), zarkhaiz achi nikasi wali domat mitti, aur saal bhar wafir pani aur khaad chahiye. Podon ko tez hawa se bachayein, aur agli fasal ke liye har jhund mein sirf aik ya do sehatmand suckers rakhein.",
+        ur: "کیلا (Banana) پاکستان (خاص طور پر سندھ) میں ایک دیرپا فصل ہے۔ اس کے پودے (suckers) فروری–مارچ یا ستمبر–اکتوبر میں لگائے جاتے ہیں، اور پہلا گچھا تقریباً 12–15 مہینے بعد کٹتا ہے؛ اس کے بعد ratoon فصلیں آتی رہتی ہیں۔ کیلے کو گرم، پالے سے محفوظ آب و ہوا (تقریباً 25–30°C)، زرخیز اچھی نکاسی والی دومٹ مٹی، اور سال بھر وافر پانی اور کھاد چاہیے۔ پودوں کو تیز ہوا سے بچائیں، اور اگلی فصل کے لیے ہر جھنڈ میں صرف ایک یا دو صحتمند suckers رکھیں۔",
+      }],
+      [/cotton|kapas/, {
+        en: "Cotton is a Kharif crop in Pakistan: sowing is from April to May (into early June in some areas), and picking runs from September to December. It needs a long warm, sunny season (about 20–35°C) and well-drained fertile loam. Use approved (often BT) seed, apply fertiliser in split doses, irrigate at flowering and boll formation, and monitor closely for whitefly and pink bollworm; irrigation is stopped before final picking so the open bolls stay clean and dry.",
+        roman: "Kapas (Cotton) Pakistan mein Kharif ki fasal hai: bonaai April se May tak hoti hai (kuch ilaqon mein June ke shuru tak), aur chunai September se December tak chalti hai. Ise lamba garam aur dhoop wala mausam (taqreeban 20–35°C) aur zarkhaiz, achi nikasi wali domat mitti chahiye. Manzoor-shuda (aksar BT) beej istemal karein, khaad kishton mein dein, phool aur tinday banne ke waqt pani dein, aur safed makkhi aur gulabi sundi ki sakht nigrani rakhein; aakhri chunai se pehle pani rok dein taake khule tinday saaf aur khushk rahein.",
+        ur: "کپاس (Cotton) پاکستان میں خریف کی فصل ہے: بوائی اپریل سے مئی تک ہوتی ہے (کچھ علاقوں میں جون کے شروع تک)، اور چنائی ستمبر سے دسمبر تک چلتی ہے۔ اسے لمبا گرم اور دھوپ والا موسم (تقریباً 20–35°C) اور زرخیز، اچھی نکاسی والی دومٹ مٹی چاہیے۔ منظور شدہ (اکثر BT) بیج استعمال کریں، کھاد قسطوں میں دیں، پھول اور ٹینڈے بننے کے وقت پانی دیں، اور سفید مکھی اور گلابی سنڈی کی سخت نگرانی رکھیں؛ آخری چنائی سے پہلے پانی روک دیں تاکہ کھلے ٹینڈے صاف اور خشک رہیں۔",
+      }],
+      [/sugarcane|ganna/, {
+        en: "Sugarcane is a long-duration crop in Pakistan: it is planted in autumn (September–October) or spring (February–March) and harvested after about 10–14 months, mainly in the November–March crushing season. It needs a hot climate, deep fertile well-drained soil, and a lot of water through the season. Healthy seed setts are planted in furrows, fertiliser is given in doses with earthing-up, and trash mulching between rows helps keep moisture and control weeds.",
+        roman: "Ganna (Sugarcane) Pakistan mein lambi muddat ki fasal hai: ye khazan (September–October) ya bahar (February–March) mein lagaya jata hai aur taqreeban 10–14 mahine baad kat-ta hai, khaas tor par November–March ke crushing season mein. Ise garam aab-o-hawa, gehri zarkhaiz aur achi nikasi wali mitti, aur poore season mein bohat zyada pani chahiye. Sehatmand beej ke tukray (setts) khaaliyon mein lagaye jate hain, khaad kishton mein mitti charhane ke saath di jati hai, aur qataron ke darmiyan ghas-phoos ki mulch nami rakhti hai aur jari bootiyan rokti hai.",
+        ur: "گنا (Sugarcane) پاکستان میں لمبی مدت کی فصل ہے: یہ خزاں (ستمبر–اکتوبر) یا بہار (فروری–مارچ) میں لگایا جاتا ہے اور تقریباً 10–14 مہینے بعد کٹتا ہے، خاص طور پر نومبر–مارچ کے crushing season میں۔ اسے گرم آب و ہوا، گہری زرخیز اور اچھی نکاسی والی مٹی، اور پورے season میں بہت زیادہ پانی چاہیے۔ صحتمند بیج کے ٹکڑے (setts) کھالیوں میں لگائے جاتے ہیں، کھاد قسطوں میں مٹی چڑھانے کے ساتھ دی جاتی ہے، اور قطاروں کے درمیان گھاس پھوس کی mulch نمی رکھتی ہے اور جڑی بوٹیاں روکتی ہے۔",
+      }],
+      [/chill|mirch/, {
+        en: "Chillies are a warm-season crop: the nursery is sown in January–February, seedlings are transplanted in March–April, and picking starts from May and continues for months (Sindh also plants an autumn crop). They need warm weather (about 20–30°C), are hurt by frost, and grow best in well-drained fertile loam with regular light irrigation — waterlogging quickly damages the roots.",
+        roman: "Mirch (Chillies) garam mausam ki fasal hai: paneeri January–February mein boi jati hai, poday March–April mein muntaqil hote hain, aur chunai May se shuru ho kar mahinon chalti hai (Sindh mein khazan ki fasal bhi lagti hai). Ise garam mausam (taqreeban 20–30°C) chahiye, pala nuqsan karta hai, aur ye zarkhaiz achi nikasi wali domat mitti mein baqaida halke pani ke saath sab se achi hoti hai — pani khara ho to jarrein jald kharab ho jati hain.",
+        ur: "مرچ (Chillies) گرم موسم کی فصل ہے: پنیری جنوری–فروری میں بوئی جاتی ہے، پودے مارچ–اپریل میں منتقل ہوتے ہیں، اور چنائی مئی سے شروع ہو کر مہینوں چلتی ہے (سندھ میں خزاں کی فصل بھی لگتی ہے)۔ اسے گرم موسم (تقریباً 20–30°C) چاہیے، پالا نقصان کرتا ہے، اور یہ زرخیز اچھی نکاسی والی دومٹ مٹی میں باقاعدہ ہلکے پانی کے ساتھ سب سے اچھی ہوتی ہے — پانی کھڑا ہو تو جڑیں جلد خراب ہو جاتی ہیں۔",
+      }],
+      [/mustard|sarson/, {
+        en: "Mustard (Sarson) is a Rabi oilseed crop in Pakistan: sown in October–November and harvested in February–March. It likes cool weather for growth and dry sunny weather at maturity, grows well in well-drained loam, and needs only light irrigation — usually one or two waterings — making it a good low-water crop.",
+        roman: "Sarson (Mustard) Pakistan mein Rabi ki tail-daar fasal hai: bonaai October–November mein aur katai February–March mein hoti hai. Ise barhne ke liye thanda mausam aur pakne par khushk dhoop wala mausam pasand hai, ye achi nikasi wali domat mitti mein achi hoti hai, aur ise sirf halka pani chahiye — aam tor par aik ya do pani — is liye ye kam pani wali achi fasal hai.",
+        ur: "سرسوں (Mustard) پاکستان میں ربیع کی تیل دار فصل ہے: بوائی اکتوبر–نومبر میں اور کٹائی فروری–مارچ میں ہوتی ہے۔ اسے بڑھنے کے لیے ٹھنڈا موسم اور پکنے پر خشک دھوپ والا موسم پسند ہے، یہ اچھی نکاسی والی دومٹ مٹی میں اچھی ہوتی ہے، اور اسے صرف ہلکا پانی چاہیے — عام طور پر ایک یا دو پانی — اس لیے یہ کم پانی والی اچھی فصل ہے۔",
+      }],
+      [/apple|seb/, {
+        en: "Apple is a temperate fruit tree grown in Pakistan's northern highlands (Balochistan, Khyber Pakhtunkhwa, Gilgit-Baltistan and Murree). Dormant trees are planted in winter (December–February), they flower in spring (March–April), and fruit is picked from August to October depending on variety. Apples need winter chilling hours to fruit well, deep well-drained loam, annual winter pruning, and regular irrigation in the dry season.",
+        roman: "Seb (Apple) Pakistan ke shumali pahari ilaqon (Balochistan, Khyber Pakhtunkhwa, Gilgit-Baltistan aur Murree) ka phal daar darakht hai. Soye hue poday sardiyon (December–February) mein lagaye jate hain, bahar (March–April) mein phool aate hain, aur phal August se October tak toota jata hai, qism ke hisaab se. Seb ko achay phal ke liye sardiyon ki thand (chilling hours) chahiye, gehri achi nikasi wali domat mitti, har saal sardiyon mein tarash, aur khushk mausam mein baqaida pani chahiye.",
+        ur: "سیب (Apple) پاکستان کے شمالی پہاڑی علاقوں (بلوچستان، خیبر پختونخوا، گلگت بلتستان اور مری) کا پھل دار درخت ہے۔ سوئے ہوئے پودے سردیوں (دسمبر–فروری) میں لگائے جاتے ہیں، بہار (مارچ–اپریل) میں پھول آتے ہیں، اور پھل اگست سے اکتوبر تک توڑا جاتا ہے، قسم کے حساب سے۔ سیب کو اچھے پھل کے لیے سردیوں کی ٹھنڈ (chilling hours) چاہیے، گہری اچھی نکاسی والی دومٹ مٹی، ہر سال سردیوں میں تراش، اور خشک موسم میں باقاعدہ پانی چاہیے۔",
+      }],
+      [/orange|santra|malta/, {
+        en: "Orange (citrus) is a perennial tree crop in Pakistan: new plants are set out in February–March or August–September, and fruit is harvested mainly from November to February. It needs a subtropical climate, protection from frost while young, and well-drained fertile soil. Trees are pruned lightly, fed with balanced fertiliser in split doses, irrigated regularly (especially at flowering and fruit growth), and watched for citrus pests and diseases.",
+        roman: "Santra / Malta (Orange) Pakistan mein derpa darakht fasal hai: naye poday February–March ya August–September mein lagaye jate hain, aur phal khaas tor par November se February tak toota jata hai. Ise neem-garam (subtropical) aab-o-hawa, chhotay podon ke liye palay se hifazat, aur zarkhaiz achi nikasi wali mitti chahiye. Darakhton ki halki tarash hoti hai, khaad kishton mein di jati hai, baqaida pani diya jata hai (khaas tor par phool aur phal barhne ke waqt), aur citrus ke keeron aur bimariyon ki nigrani rakhi jati hai.",
+        ur: "نارنگی / مالٹا (Orange) پاکستان میں دیرپا درخت فصل ہے: نئے پودے فروری–مارچ یا اگست–ستمبر میں لگائے جاتے ہیں، اور پھل خاص طور پر نومبر سے فروری تک توڑا جاتا ہے۔ اسے نیم گرم (subtropical) آب و ہوا، چھوٹے پودوں کے لیے پالے سے حفاظت، اور زرخیز اچھی نکاسی والی مٹی چاہیے۔ درختوں کی ہلکی تراش ہوتی ہے، کھاد قسطوں میں دی جاتی ہے، باقاعدہ پانی دیا جاتا ہے (خاص طور پر پھول اور پھل بڑھنے کے وقت)، اور citrus کے کیڑوں اور بیماریوں کی نگرانی رکھی جاتی ہے۔",
+      }],
+      [/lemon|nimbu/, {
+        en: "Lemon is a citrus tree that, in Pakistan's warm areas, can flower and fruit several times a year, with the main crop in summer. New plants are set out in February–March or August–September. It needs warm weather, well-drained soil, and regular irrigation and feeding; light pruning keeps the canopy open, and young plants need protection from frost and hot dry winds.",
+        roman: "Nimbu (Lemon) aik citrus darakht hai jo Pakistan ke garam ilaqon mein saal mein kayi baar phool aur phal de sakta hai, asal fasal garmiyon mein aati hai. Naye poday February–March ya August–September mein lagaye jate hain. Ise garam mausam, achi nikasi wali mitti, aur baqaida pani aur khaad chahiye; halki tarash se darakht khula rehta hai, aur chhote podon ko palay aur garam khushk hawa se bachana parta hai.",
+        ur: "لیموں (Lemon) ایک citrus درخت ہے جو پاکستان کے گرم علاقوں میں سال میں کئی بار پھول اور پھل دے سکتا ہے، اصل فصل گرمیوں میں آتی ہے۔ نئے پودے فروری–مارچ یا اگست–ستمبر میں لگائے جاتے ہیں۔ اسے گرم موسم، اچھی نکاسی والی مٹی، اور باقاعدہ پانی اور کھاد چاہیے؛ ہلکی تراش سے درخت کھلا رہتا ہے، اور چھوٹے پودوں کو پالے اور گرم خشک ہوا سے بچانا پڑتا ہے۔",
+      }],
+      [/garlic|lehsan/, {
+        en: "Garlic is a Rabi crop in Pakistan: cloves are planted in October–November and bulbs are harvested in April–May when the tops dry. It needs cool weather for growth, fertile well-drained loamy soil, and light regular irrigation; watering is stopped as bulbs mature so they cure and store well. Plant cloves point-up, about 2–3 cm deep, and keep the field weed-free.",
+        roman: "Lehsan (Garlic) Pakistan mein Rabi ki fasal hai: is ke jaway October–November mein lagaye jate hain aur gathliyan April–May mein nikali jati hain jab upar wale patay sookh jayein. Ise barhne ke liye thanda mausam, zarkhaiz achi nikasi wali domat mitti, aur halka baqaida pani chahiye; gathliyan pakne par pani rok diya jata hai taake wo achi tarah sookh kar store hon. Jaway nok upar ki taraf rakh kar taqreeban 2–3 cm gehre lagayein aur khet ko jari bootiyon se saaf rakhein.",
+        ur: "لہسن (Garlic) پاکستان میں ربیع کی فصل ہے: اس کے جوے اکتوبر–نومبر میں لگائے جاتے ہیں اور گٹھلیاں اپریل–مئی میں نکالی جاتی ہیں جب اوپر والے پتے سوکھ جائیں۔ اسے بڑھنے کے لیے ٹھنڈا موسم، زرخیز اچھی نکاسی والی دومٹ مٹی، اور ہلکا باقاعدہ پانی چاہیے؛ گٹھلیاں پکنے پر پانی روک دیا جاتا ہے تاکہ وہ اچھی طرح سوکھ کر store ہوں۔ جوے نوک اوپر کی طرف رکھ کر تقریباً 2–3 cm گہرے لگائیں اور کھیت کو جڑی بوٹیوں سے صاف رکھیں۔",
+      }],
+      [/ginger|adrak/, {
+        en: "Ginger is a warm, humid-climate crop: seed rhizomes are planted in March–April and dug up after about 8–9 months, in December–January, when leaves yellow. It needs loose, rich, well-drained soil, partial shade, heavy mulching, and steady moisture without waterlogging — in Pakistan it suits the wetter northern foothills rather than the dry plains.",
+        roman: "Adrak (Ginger) garam aur maratab aab-o-hawa ki fasal hai: beej ke tukray March–April mein lagaye jate hain aur taqreeban 8–9 mahine baad December–January mein khode jate hain, jab patay peelay par jayein. Ise naram, zarkhaiz, achi nikasi wali mitti, halki saaya, zyada mulch, aur musalsal nami chahiye lekin pani khara na ho — Pakistan mein ye khushk maidanon ki bajaye zyada barish wale shumali daman-e-koh ilaqon ke liye zyada munasib hai.",
+        ur: "ادرک (Ginger) گرم اور مرطوب آب و ہوا کی فصل ہے: بیج کے ٹکڑے مارچ–اپریل میں لگائے جاتے ہیں اور تقریباً 8–9 مہینے بعد دسمبر–جنوری میں کھودے جاتے ہیں، جب پتے پیلے پڑ جائیں۔ اسے نرم، زرخیز، اچھی نکاسی والی مٹی، ہلکا سایہ، زیادہ mulch، اور مسلسل نمی چاہیے لیکن پانی کھڑا نہ ہو — پاکستان میں یہ خشک میدانوں کی بجائے زیادہ بارش والے شمالی دامنِ کوہ علاقوں کے لیے زیادہ مناسب ہے۔",
+      }],
+      [/barley|jau/, {
+        en: "Barley (Jau) is a Rabi cereal in Pakistan: sown in October–November (up to December) and harvested in March–April. It likes cool weather like wheat but tolerates drought and salty soils better, and needs less water and fertiliser. Sow in well-drained soil, give one or two irrigations, and harvest promptly when the ears turn golden, as barley shatters if left too long.",
+        roman: "Jau (Barley) Pakistan mein Rabi ki anaaj fasal hai: bonaai October–November mein (December tak) aur katai March–April mein hoti hai. Ise gandum ki tarah thanda mausam pasand hai lekin ye khushk-saali aur namkeen mitti ko zyada bardasht karta hai, aur ise pani aur khaad bhi kam chahiye. Achi nikasi wali mitti mein boyein, aik ya do pani dein, aur jab sittay sunehray ho jayein to foran katai karein, kyunke der karne se jau ke danay jharne lagte hain.",
+        ur: "جو (Barley) پاکستان میں ربیع کی اناج فصل ہے: بوائی اکتوبر–نومبر میں (دسمبر تک) اور کٹائی مارچ–اپریل میں ہوتی ہے۔ اسے گندم کی طرح ٹھنڈا موسم پسند ہے لیکن یہ خشک سالی اور نمکین مٹی کو زیادہ برداشت کرتا ہے، اور اسے پانی اور کھاد بھی کم چاہیے۔ اچھی نکاسی والی مٹی میں بوئیں، ایک یا دو پانی دیں، اور جب سٹے سنہرے ہو جائیں تو فوراً کٹائی کریں، کیونکہ دیر کرنے سے جو کے دانے جھڑنے لگتے ہیں۔",
+      }],
+      [/chickpea|chana/, {
+        en: "Chickpeas (Chana) are a Rabi pulse in Pakistan, grown largely rain-fed in dry areas like Thal: sown in October–November and harvested in March–April. They need cool, dry weather, well-drained sandy loam, and very little irrigation — excess water harms them. As a legume, chickpea fixes nitrogen and improves the soil for the next crop; avoid waterlogging and watch for pod borer.",
+        roman: "Chana (Chickpeas) Pakistan mein Rabi ki daal fasal hai, jo zyada tar Thal jaise khushk ilaqon mein barani (baarish par) ugayi jati hai: bonaai October–November mein aur katai March–April mein hoti hai. Ise thanda, khushk mausam, achi nikasi wali retli domat mitti, aur bohat kam pani chahiye — zyada pani ise nuqsan karta hai. Daal-daar fasal honay ki wajah se chana mitti mein nitrogen jama karke agli fasal ke liye zameen behtar banata hai; pani khara na honay dein aur phali ke keeray (pod borer) ki nigrani rakhein.",
+        ur: "چنا (Chickpeas) پاکستان میں ربیع کی دال فصل ہے، جو زیادہ تر تھل جیسے خشک علاقوں میں بارانی (بارش پر) اگائی جاتی ہے: بوائی اکتوبر–نومبر میں اور کٹائی مارچ–اپریل میں ہوتی ہے۔ اسے ٹھنڈا، خشک موسم، اچھی نکاسی والی ریتلی دومٹ مٹی، اور بہت کم پانی چاہیے — زیادہ پانی اسے نقصان کرتا ہے۔ دال دار فصل ہونے کی وجہ سے چنا مٹی میں نائٹروجن جمع کرکے اگلی فصل کے لیے زمین بہتر بناتا ہے؛ پانی کھڑا نہ ہونے دیں اور پھلی کے کیڑے (pod borer) کی نگرانی رکھیں۔",
+      }],
+      [/peas|matar/, {
+        en: "Peas (Matar) are a Rabi vegetable in Pakistan: sown in October–November, with green pods picked repeatedly from December to March. They grow best in cool weather (about 13–18°C) in well-drained fertile loam, need light regular irrigation, and tall varieties need support to climb. As a legume they also fix nitrogen and leave the soil richer.",
+        roman: "Matar (Peas) Pakistan mein Rabi ki sabzi hai: bonaai October–November mein hoti hai, aur hari phaliyan December se March tak baar baar tooti jati hain. Ye thande mausam (taqreeban 13–18°C) mein zarkhaiz achi nikasi wali domat mitti mein sab se achay hotay hain, inhein halka baqaida pani chahiye, aur lambi qismon ko charhne ke liye sahara chahiye. Daal-daar fasal honay ki wajah se matar bhi mitti mein nitrogen jama karke zameen ko zarkhaiz banate hain.",
+        ur: "مٹر (Peas) پاکستان میں ربیع کی سبزی ہے: بوائی اکتوبر–نومبر میں ہوتی ہے، اور ہری پھلیاں دسمبر سے مارچ تک بار بار توڑی جاتی ہیں۔ یہ ٹھنڈے موسم (تقریباً 13–18°C) میں زرخیز اچھی نکاسی والی دومٹ مٹی میں سب سے اچھے ہوتے ہیں، انہیں ہلکا باقاعدہ پانی چاہیے، اور لمبی قسموں کو چڑھنے کے لیے سہارا چاہیے۔ دال دار فصل ہونے کی وجہ سے مٹر بھی مٹی میں نائٹروجن جمع کرکے زمین کو زرخیز بناتے ہیں۔",
+      }],
+      [/lentil|masoor/, {
+        en: "Lentils (Masoor daal) are a Rabi pulse in Pakistan: sown in October–November and harvested in March–April. They need cool weather, well-drained loam, and little water — often just one irrigation — and they fix nitrogen, improving the soil. Excess moisture and waterlogging damage the crop, so drainage matters more than heavy watering.",
+        roman: "Masoor Daal (Lentils) Pakistan mein Rabi ki daal fasal hai: bonaai October–November mein aur katai March–April mein hoti hai. Ise thanda mausam, achi nikasi wali domat mitti, aur kam pani chahiye — aksar sirf aik pani kaafi hota hai — aur ye nitrogen jama karke mitti ko behtar banati hai. Zyada nami aur khara pani fasal ko nuqsan karta hai, is liye zyada pani ki bajaye nikasi ka khayal zyada zaroori hai.",
+        ur: "مسور دال (Lentils) پاکستان میں ربیع کی دال فصل ہے: بوائی اکتوبر–نومبر میں اور کٹائی مارچ–اپریل میں ہوتی ہے۔ اسے ٹھنڈا موسم، اچھی نکاسی والی دومٹ مٹی، اور کم پانی چاہیے — اکثر صرف ایک پانی کافی ہوتا ہے — اور یہ نائٹروجن جمع کرکے مٹی کو بہتر بناتی ہے۔ زیادہ نمی اور کھڑا پانی فصل کو نقصان کرتا ہے، اس لیے زیادہ پانی کی بجائے نکاسی کا خیال زیادہ ضروری ہے۔",
+      }],
+      [/sunflower|surajmukhi/, {
+        en: "Sunflower is grown in Pakistan in two seasons: spring sowing in January–February (harvest April–May) and autumn sowing in July–August (harvest October–November). It needs warm sunny weather, well-drained fertile soil, and water especially at flowering and seed-filling. Use hybrid seed, keep spacing wide enough for the large heads, and bees nearby improve pollination and seed set.",
+        roman: "Surajmukhi (Sunflower) Pakistan mein do mausamon mein ugayi jati hai: bahar ki bonaai January–February mein (katai April–May) aur khazan ki bonaai July–August mein (katai October–November). Ise garam dhoop wala mausam, zarkhaiz achi nikasi wali mitti, aur khaas tor par phool aur dana bharne ke waqt pani chahiye. Hybrid beej istemal karein, bare phoolon ke liye munasib faasla rakhein, aur aas paas shehad ki makhiyan hon to pollination aur dana ban-na behtar hota hai.",
+        ur: "سورج مکھی (Sunflower) پاکستان میں دو موسموں میں اگائی جاتی ہے: بہار کی بوائی جنوری–فروری میں (کٹائی اپریل–مئی) اور خزاں کی بوائی جولائی–اگست میں (کٹائی اکتوبر–نومبر)۔ اسے گرم دھوپ والا موسم، زرخیز اچھی نکاسی والی مٹی، اور خاص طور پر پھول اور دانہ بھرنے کے وقت پانی چاہیے۔ Hybrid بیج استعمال کریں، بڑے پھولوں کے لیے مناسب فاصلہ رکھیں، اور آس پاس شہد کی مکھیاں ہوں تو pollination اور دانہ بننا بہتر ہوتا ہے۔",
+      }],
+    ];
+    for (const [re, texts] of KNOWLEDGE) {
+      if (re.test(n)) return texts[lang] || texts.en;
+    }
+    // Genuinely unknown crop: imaandari se kehna hai ke is fasal ki
+    // season / kasht maloomat maujood nahi — koi deflection nahi,
+    // koi price-query ki taraf dhakka nahi, aur koi invent ki hui
+    // tafseel nahi.
+    if (lang === "ur") return `معذرت، میرے پاس ${cropName} کے اگنے کے موسم اور کاشت کے بارے میں قابلِ اعتماد معلومات موجود نہیں ہیں، اس لیے میں اندازے سے کچھ نہیں کہوں گا۔`;
+    if (lang === "roman") return `Maaf kijiye, mere paas ${cropName} ke ugne ke season aur kasht ke baare mein qaabil-e-aitmaad maloomat maujood nahi hain, is liye main andazay se kuch nahi kahoon ga.`;
+    return `Sorry, I don't have reliable information about the growing season and cultivation of ${cropName}, so I won't guess.`;
+  }
+  return null;
+}
+
+function sellGuideReply(lang, role) {
+  if (lang === "ur") return "اپنی فصل بیچنے کا طریقہ AgriConnect پر:\n1. Farmer portal میں \"Add New Crop\" کھولیں\n2. فصل کا نام، مقدار (kg)، قیمت فی kg، شہر اور تازگی (freshness) لکھیں — چاہیں تو فصل کی تصویر بھی لگا دیں\n3. Listing شائع کریں — وہ فوراً Marketplace میں live ہو جائے گی اور buyers اسے دیکھ سکیں گے\n4. Buyers آپ کی فصل پر Buy Now کریں گے یا بولی (bid) لگائیں گے — بولی آپ \"Live Bids\" میں دیکھ کر accept یا reject کر سکتے ہیں\n5. جلدی بکنے والی فصل کے لیے Urgent Sale لگائیں اور چاہیں تو auto-accept قیمت بھی طے کر دیں\n6. سٹوریج چاہیے تو پہلے Warehouse Booking سے فصل گودام میں رکھوا سکتے ہیں";
+  if (lang === "roman") return "Apni fasal bechne ka tareeqa AgriConnect par:\n1. Farmer portal mein \"Add New Crop\" kholein\n2. Fasal ka naam, quantity (kg), price per kg, sheher aur freshness likhein — chahein to fasal ki photo bhi laga dein\n3. Listing publish karein — wo foran Marketplace mein live ho jayegi aur buyers use dekh sakenge\n4. Buyers aap ki fasal par Buy Now karenge ya boli (bid) lagayenge — boli aap \"Live Bids\" mein dekh kar accept ya reject kar sakte hain\n5. Jaldi bikne wali fasal ke liye Urgent Sale lagayein aur chahein to auto-accept price bhi tay kar dein\n6. Storage chahiye to pehle Warehouse Booking se fasal warehouse mein rakhwa sakte hain";
+  return "How to sell your crops on AgriConnect:\n1. In the Farmer portal, open \"Add New Crop\"\n2. Enter the crop name, quantity (kg), price per kg, city and freshness — you can add a photo too\n3. Publish the listing — it goes live in the Marketplace straight away and buyers can see it\n4. Buyers will Buy Now or place bids on it — you review bids under \"Live Bids\" and accept or reject them\n5. For a crop that must sell fast, use Urgent Sale and optionally set an auto-accept price\n6. If you need storage first, use Warehouse Booking to store the crop in a warehouse";
+}
+
+function buyGuideReply(lang, cropName) {
+  const target = cropName ? `"${cropName}"` : "the crop";
+  if (lang === "ur") return `${cropName ? `${cropName} خریدنے` : "فصل خریدنے"} کا طریقہ:\n1. Marketplace کھولیں اور ${cropName ? cropName : "فصل"} تلاش کریں\n2. Listing کھول کر مقدار، قیمت، تازگی اور شہر دیکھیں\n3. فوراً خریدنا ہو تو \"Buy Now\" دبائیں — یا اپنی قیمت کی بولی (bid) لگا دیں\n4. ادائیگی کا طریقہ منتخب کریں — رقم delivery تک AgriConnect کے پاس محفوظ (held) رہتی ہے\n5. \"My Orders\" میں اپنا پتہ لکھیں اور loader منتخب کریں — loader فصل آپ تک پہنچائے گا`;
+  if (lang === "roman") return `${cropName ? `${cropName} khareedne` : "Fasal khareedne"} ka tareeqa:\n1. Marketplace kholein aur ${cropName ? cropName : "fasal"} search karein\n2. Listing khol kar quantity, price, freshness aur sheher dekhein\n3. Foran khareedna ho to \"Buy Now\" dabayein — ya apni price ki boli (bid) laga dein\n4. Payment method choose karein — raqam delivery tak AgriConnect ke paas mehfooz (held) rehti hai\n5. \"My Orders\" mein apna address likhein aur loader choose karein — loader fasal aap tak pohnchayega`;
+  return `How to purchase ${cropName || "a crop"} on AgriConnect:\n1. Open the Marketplace and search for ${target}\n2. Open the listing and check the quantity, price, freshness and city\n3. Tap \"Buy Now\" to buy at once — or place a bid at your own price\n4. Choose a payment method — your money stays safely held with AgriConnect until delivery\n5. In \"My Orders\", add your delivery address and choose a loader, who brings the crop to you`;
+}
+
 // ---------- main handler ----------
 // ASAL BUG (live, 10 Dec 2026): purana handler SAB SE PEHLE connectDB()
 // aur Listing/Stock/Mandi queries chalata tha — baghair kisi try/catch
@@ -341,10 +655,12 @@ const JOKES = [
 export async function POST(req) {
   let message = "";
   let preferredLang = "";
+  let history = [];
   try {
     const body = await req.json().catch(() => ({}));
     message = String(body.message || "").trim();
     preferredLang = String(body.preferredLang || body.lang || "").trim().toLowerCase();
+    history = cleanHistory(body);
   } catch {
     message = "";
   }
@@ -366,7 +682,7 @@ export async function POST(req) {
   let cookieLang = "";
   try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
   const stickyUrdu = !asksOtherLang && (asksUrdu || preferredLang === "ur" || cookieLang === "ur");
-  const lang = stickyUrdu ? "ur" : detectLang(message);
+  const lang = stickyUrdu ? "ur" : detectLang(normalized);
 
   const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "السلام"].includes(words(message)[0] || "");
   const done = (reply) => {
@@ -419,7 +735,7 @@ export async function POST(req) {
       ? "آپ نے صرف \"وغیرہ\" (etc) لکھا ہے — یعنی \"اور اسی طرح کی باقی چیزیں\"۔ کون سی چیزوں کی بات ہو رہی ہے؟ جس فصل، rate یا بات کا ذکر تھا، وہ ایک جملے میں لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔"
       : lang === "roman"
         ? "Aap ne sirf \"etc\" likha hai — matlab \"aur isi tarah ki baqi cheezein\". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main aap ka message parh kar usi ka jawab doon ga."
-        : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence — I read your message and answer exactly that.");
+        : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence and I will answer exactly that.");
   }
   // "main kaun hoon?" — pehle database se poori pehchan (email/sheher) ki
   // koshish; database na mile to JWT wali pehchan (naam + role) hi jawab
@@ -455,7 +771,7 @@ export async function POST(req) {
       ? `میں AgriConnect کا AI Assistant ہوں، ${sessionName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
       : lang === "roman"
         ? `Main AgriConnect ka AI Assistant hoon, ${sessionName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, kya poochna hai?`
-        : `I am the AgriConnect AI Assistant, ${sessionName}. My job is to read your message and answer exactly that — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
+        : `I am the AgriConnect AI Assistant, ${sessionName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
   }
   if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
@@ -466,6 +782,18 @@ export async function POST(req) {
     return done(lang === "roman" || lang === "ur"
       ? "Theek hai! Agar aur kuch zehen mein aaye — koi fasal, aap ka order, ya koi bhi sawal — bas yahan likh dein, main usi ka jawab doon ga."
       : "Alright! If anything else comes to mind — a crop, your order, or any question at all — just write it here and I will answer that.");
+  }
+  // Casual chat ke darwaze: "mera aik sawal h apse" par sirf
+  // "Ji, zaroor — sawal likh dein", aur khaali filler ("hmm",
+  // "gg blk", "or btaye", "what") par ek chhoti fitri line.
+  // Ye DONO crop matching se PEHLE aate hain — warna "mera" ghalti
+  // se Banana aur "what" Wheat ban jata tha, halanke user ne koi
+  // fasal boli hi nahi thi.
+  if (isQuestionAnnouncement(qFlat, message)) {
+    return done(announcementReply(lang));
+  }
+  if (isVagueOnly(message)) {
+    return done(vagueReply(lang));
   }
   if (/(kya kar rahe|kya kar raha|what are you doing)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
@@ -486,6 +814,81 @@ export async function POST(req) {
     }
     if (/(joke|lateefa|latifa|hansi|funny|مزاح|لطیفہ)/.test(qFlat)) {
       return done(JOKES[message.length % JOKES.length]);
+    }
+  }
+  // Aam ilm — koi external API nahi, koi key nahi: ye jawab isi file
+  // ke andar tayyar hain aur hamesha user ki apni zabaan mein aate
+  // hain. AgriConnect se bahar ke sawal yahin rukte hain — inhein
+  // zabardasti fasal/stock ki taraf NAHI mora jata.
+  if (/(artificial intelligence|masnooi zehanat|مصنوعی ذہانت)/.test(qFlat) || /\bwhat is ai\b/.test(qFlat) || /(اے آئی|آرٹیفیشل)/.test(message)) {
+    return done(aiDefinitionReply(lang));
+  }
+  if (/(javascript|java script|جاوا اسکرپٹ|جاوا سکرپٹ)/.test(qFlat)) {
+    return done(jsDefinitionReply(lang));
+  }
+  if (/(photosynthesis|ضیائی تالیف|پودے.*خوراک)/.test(qFlat) || /(فوٹو سنتھیسز)/.test(message)) {
+    return done(lang === "ur"
+      ? "ضیائی تالیف (Photosynthesis) وہ عمل ہے جس سے سبز پودے سورج کی روشنی، پانی اور ہوا کی کاربن ڈائی آکسائیڈ سے اپنی خوراک (شکر) بناتے ہیں اور آکسیجن خارج کرتے ہیں۔ یہی عمل تقریباً ساری زندگی کی بنیاد ہے۔"
+      : lang === "roman"
+        ? "Photosynthesis wo amal hai jis se sabz poday sooraj ki roshni, pani aur hawa ki carbon dioxide se apni khoraak (sugar) banate hain aur oxygen kharij karte hain. Yehi amal taqreeban saari zindagi ki bunyad hai."
+        : "Photosynthesis is the process by which green plants make their own food (sugar) from sunlight, water and carbon dioxide from the air, releasing oxygen as they do. Almost all life on Earth depends on it.");
+  }
+  if (/\b(computer|کمپیوٹر)\b/.test(qFlat) || /(کمپیوٹر)/.test(message)) {
+    return done(lang === "ur"
+      ? "کمپیوٹر ایک electronic مشین ہے جو ہدایات (program) کے مطابق data کو process کرتی ہے — حساب کتاب، معلومات محفوظ کرنا، اور کام خودکار کرنا اس کے بڑے کام ہیں۔ اس کے اہم حصے CPU، memory (RAM)، storage اور screen ہیں۔"
+      : lang === "roman"
+        ? "Computer aik electronic machine hai jo hidayat (program) ke mutabiq data ko process karti hai — hisaab kitaab, maloomat mehfooz karna, aur kaam khudkaar karna is ke bare kaam hain. Is ke ahem hissay CPU, memory (RAM), storage aur screen hain."
+        : "A computer is an electronic machine that processes data according to instructions (a program) — calculating, storing information, and automating tasks are its main jobs. Its key parts are the CPU, memory (RAM), storage and the screen.");
+  }
+  if (/\b(internet|انٹرنیٹ)\b/.test(qFlat) || /(انٹرنیٹ)/.test(message)) {
+    return done(lang === "ur"
+      ? "انٹرنیٹ دنیا بھر کے کمپیوٹروں کا ایک بہت بڑا جال (network) ہے جس سے معلومات، پیغامات، ویڈیوز اور ویب سائٹس ایک جگہ سے دوسری جگہ فوراً پہنچتی ہیں۔"
+      : lang === "roman"
+        ? "Internet duniya bhar ke computers ka aik bohat bara jaal (network) hai jis se maloomat, paighamaat, videos aur websites aik jagah se dusri jagah foran pohnchti hain."
+        : "The internet is a huge worldwide network of computers that lets information, messages, videos and websites travel from one place to another almost instantly.");
+  }
+  if (/(improve.*(crop production|paidawar)|paidawar.*(behtar|barhao|barha)|crop production.*(improve|behtar)|فصل کی پیداوار|پیداوار بہتر|پیداوار بڑھا)/.test(qFlat)
+    || (/(improve|behtar|بہتر|بڑھا)/.test(qFlat) && /(production|paidawar|پیداوار)/.test(qFlat))) {
+    return done(improveProductionReply(lang));
+  }
+  if (/(farming|kheti|kheti baari|زراعت|کھیتی)/.test(qFlat)) {
+    return done(farmingReply(lang));
+  }
+  // Faslein bechne ka tareeqa — koi live data nahi chahiye.
+  if (/(how can i sell|how to sell|sell my|sell crops|sell my crops|bechna|bechne|bechna hai|kaise bech|فروخت|بیچنا|بیچنے)/.test(qFlat)
+    || (/(sell|bech|بیچ)/.test(qFlat) && /(crop|fasal|فصل)/.test(qFlat))) {
+    return done(sellGuideReply(lang, session?.role || ""));
+  }
+  // Ek fasal ke baare mein AAM maloomat (Urdu script samet):
+  // "مجھے گندم کے بارے میں معلومات دیں" / "Tell me about wheat" —
+  // jawab usi fasal ki aam maloomat hai; live price ka sawal alag
+  // hai aur wo HISSA 2 mein live data se aata hai.
+  {
+    const staticCrop = findCrop(qFlat, STATIC_KNOWN_CROPS);
+    const wantsInfo = /(معلومات|बारे|کے بارے|کے بارے میں)/.test(message)
+      || /(tell me about|about|bare mein|baare mein|information|maloomat|growing season|season)/.test(qFlat);
+    const wantsLive = /(price|rate|qeemat|kitna|kitne|stock|available|milega|قیمت|کتنا|کتنے)/.test(qFlat);
+    if (staticCrop && wantsInfo && !wantsLive) {
+      const isSeason = /(growing season|season|سیزن|بوائی|بونے کا وقت)/.test(qFlat) || /(موسم|بوائی)/.test(message);
+      if (isSeason) return done(cropKnowledgeReply(staticCrop, lang, "season"));
+      const info = cropKnowledgeReply(staticCrop, lang, "general");
+      if (info) return done(info);
+      // Jin faslon ki tafseeli aam maloomat yahan nahi, un ke liye
+      // imaandar dawat: naam wali fasal ki live halat HISSA 2 batata
+      // hai — yahan sirf itna kehna hai ke maloomat kis baare mein
+      // chahiye, bina kuch invent kiye.
+      return done(lang === "ur"
+        ? `آپ ${staticCrop} کے بارے میں معلومات چاہتے ہیں — اس کے اگنے کے موسم، کاشت کے طریقے، یا AgriConnect پر اس کی live قیمت اور stock میں سے کس چیز کی تفصیل دوں؟ بس وہ لکھ دیں۔`
+        : lang === "roman"
+          ? `Aap ${staticCrop} ke baare mein maloomat chahte hain — is ke ugne ke season, kasht ke tareeqe, ya AgriConnect par is ki live price aur stock mein se kis cheez ki tafseel doon? Bas wo likh dein.`
+          : `You would like information about ${staticCrop} — shall I tell you about its growing season, how it is cultivated, or its live price and stock on AgriConnect? Just say which one.`);
+    }
+    // Follow-up ka aam-ilm hissa baghair database ke bhi chal sakta
+    // hai: pichli baat mein gandum thi aur ab "its growing season"
+    // poochha gaya hai to "its" = gandum.
+    if (!staticCrop && isFollowUp(qFlat) && history.length && /(growing season|season)/.test(qFlat)) {
+      const histCrop = cropFromHistory(history, STATIC_KNOWN_CROPS);
+      if (histCrop) return done(cropKnowledgeReply(histCrop, lang, "season"));
     }
   }
 
@@ -560,10 +963,21 @@ export async function POST(req) {
   if (!liveDataOk) {
     // Database se rabta nahi hua — phir bhi jawab ISI message ke baare
     // mein, JSON mein, baghair kisi generic network error ke. Ghalat
-    // number dene se behtar hai imaandari se ye kehna.
+    // number dene se behtar hai imaandari se ye kehna. Khareed / farokht
+    // ke TAREEQAY ko database nahi chahiye — wo yahin mil jata hai,
+    // sirf live number roka jata hai.
+    if (/(how can i purchase|how to purchase|how can i buy|how to buy|khareedna|khareedne|خریدنا)/.test(qFlat)) {
+      const c = findCrop(qFlat, STATIC_KNOWN_CROPS);
+      return done(buyGuideReply(lang, c || "") + (lang === "roman" || lang === "ur"
+        ? "\n\nNote: is waqt live stock se rabta nahi ho raha, is liye fasal ki mojooda quantity aur price main abhi nahi bata sakta — andazay se number nahi doon ga."
+        : "\n\nNote: the live stock cannot be reached right now, so I cannot give you the current quantity and price — and I will not guess a number."));
+    }
+    if (/(how can i sell|how to sell|sell my|bechna|bechne|فروخت|بیچنا)/.test(qFlat)) {
+      return done(sellGuideReply(lang, session?.role || ""));
+    }
     return done(lang === "roman" || lang === "ur"
-      ? `Aap ka message parh liya hai: "${message}" — is ka jawab live data (stock / rates / aap ke account) se aata hai, aur is waqt database se rabta nahi ho raha, is liye main andazay se koi number nahi doon ga. Thodi der baad yehi message dobara bhejein. Aur haan — salaam, pehchan, maths ya aam sawal (jaise Pakistan ka capital) ho to wo main baghair database ke bhi foran bata deta hoon.`
-      : `I read your message: "${message}" — its answer comes from the live data (stock / rates / your account), and the database cannot be reached right now, so I will not guess a number. Please send the same message again in a little while. And yes — a greeting, who you are, maths, or a general question (like the capital of Pakistan) I can answer right away without the database.`);
+      ? "Is waqt live data se rabta nahi ho raha, is liye main andazay se koi number nahi doon ga. Thodi der baad yehi sawal dobara bhejein — salaam, pehchan, maths ya aam sawal ho to wo main baghair database ke bhi foran bata deta hoon."
+      : "The live data (stock / rates / your account) cannot be reached right now, so I will not guess a number. Please send the same question again in a little while — a greeting, who you are, maths, or a general question (like the capital of Pakistan) I can answer right away without the database.");
   }
   const myName = me?.name || sessionName;
 
@@ -589,7 +1003,7 @@ export async function POST(req) {
       ? "آپ نے صرف \"وغیرہ\" (etc) لکھا ہے — یعنی \"اور اسی طرح کی باقی چیزیں\"۔ کون سی چیزوں کی بات ہو رہی ہے؟ جس فصل، rate یا بات کا ذکر تھا، وہ ایک جملے میں لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔"
       : lang === "roman"
         ? "Aap ne sirf \"etc\" likha hai — matlab \"aur isi tarah ki baqi cheezein\". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main aap ka message parh kar usi ka jawab doon ga."
-        : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence — I read your message and answer exactly that.");
+        : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence and I will answer exactly that.");
   }
   // 3) "main kaun hoon?" — PEHLE check karo, kyunke is mein "kaun" bhi
   // hai aur ye "aap kaun hain" se pehle aana chahiye.
@@ -612,7 +1026,7 @@ export async function POST(req) {
       ? `میں AgriConnect کا AI Assistant ہوں، ${myName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
       : lang === "roman"
         ? `Main AgriConnect ka AI Assistant hoon, ${myName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, kya poochna hai?`
-        : `I am the AgriConnect AI Assistant, ${myName}. My job is to read your message and answer exactly that — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
+        : `I am the AgriConnect AI Assistant, ${myName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
   }
   // 5) Allah Hafiz / bye.
   if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
@@ -640,13 +1054,74 @@ export async function POST(req) {
   // ---------- live data ki tayyari ----------
   const knownCrops = [...new Set([...listings.map((l) => l.crop), ...stock.map((s) => s.crop), ...mandi.map((r) => r.crop), ...EXTRA_CROPS])];
   const knownCities = [...new Set([...listings.map((l) => l.city), ...mandi.map((r) => r.city)])];
-  const crop = findCrop(qFlat, knownCrops);
+  let crop = findCrop(qFlat, knownCrops);
+  // CONVERSATION MEMORY: is message mein fasal ka naam na ho lekin
+  // ye follow-up ho ("What about its price?", "uski qeemat?",
+  // "What is its growing season?") to "its/uski" pichli baat wali
+  // fasal hai — history se wahi fasal uthayi jati hai.
+  const followUpNow = isFollowUp(qFlat);
+  if (!crop && followUpNow && history.length) {
+    crop = cropFromHistory(history, knownCrops);
+  }
   const city = knownCities.find((c) => mentions(qFlat, c.toLowerCase())) || null;
   const knowledgeAsk = /(uga|ugay|ugana|kasht|beej|bona|grow|growing|cultivat|recipe|pakay|pakana|cook|sehat|health|fayd|faida|benefit|vitamin|protein|calorie|history|origin|matlab|meaning|kya hota|kya hoti)/.test(qFlat);
   const qtyMatch = qFlat.match(/(\d[\d,]*)\s*(kg|kilo|kilogram)/);
   const requestedKg = qtyMatch ? parseInt(qtyMatch[1].replace(/,/g, ""), 10) : null;
 
-  const listingLine = (l) => `• ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}`;
+  const listingLine = (l) => `• ${l.crop}: ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}`;
+
+  // Follow-up: growing season — aam ilm hai, live data nahi. Fasal
+  // chahe is message se mili ho ya history se, jawab wahi hai.
+  if (crop && /(growing season|season)/.test(qFlat)) {
+    const seasonReply = cropKnowledgeReply(crop, lang, "season");
+    if (seasonReply) return done(seasonReply);
+  }
+  // Fasal ke baare mein maloomat (follow-up samet): aam maloomat ke
+  // saath, agar live listing hai to us ki ASAL price/stock bhi —
+  // number hamesha database se, kabhi invent nahi.
+  if (crop && (/(معلومات)/.test(message) || /(tell me about|information|maloomat)/.test(qFlat))) {
+    const info = cropKnowledgeReply(crop, lang, "general");
+    const ls = listings.filter((l) => sameCrop(l.crop, crop));
+    if (info && ls.length) {
+      const totalKg = ls.reduce((s, l) => s + l.quantityKg, 0);
+      const minP = Math.min(...ls.map((l) => l.pricePerKg));
+      const maxP = Math.max(...ls.map((l) => l.pricePerKg));
+      const liveLine = lang === "ur"
+        ? `\n\nAgriConnect پر اس وقت ${crop} live ہے: کل ${totalKg.toLocaleString()} kg، قیمت ${minP === maxP ? `Rs. ${minP}/kg` : `Rs. ${minP}–${maxP}/kg`}۔`
+        : lang === "roman"
+          ? `\n\nAgriConnect par is waqt ${crop} live hai: kul ${totalKg.toLocaleString()} kg, price ${minP === maxP ? `Rs. ${minP}/kg` : `Rs. ${minP}–${maxP}/kg`}.`
+          : `\n\nOn AgriConnect right now, ${crop} is live: ${totalKg.toLocaleString()} kg in total at ${minP === maxP ? `Rs. ${minP}/kg` : `Rs. ${minP}–${maxP}/kg`}.`;
+      return done(info + liveLine);
+    }
+    if (info) return done(info);
+  }
+  // Khareedne ka sawal (crop ke saath ya baghair): tareeqa + agar
+  // fasal live hai to us ki asal dastiyabi bhi. "How can I purchase
+  // wheat?" ka jawab sirf tareeqa nahi — wheat ki live halat bhi.
+  {
+    const purchaseIntent = /(how can i purchase|how to purchase|how can i buy|how to buy|purchase kar|buy kar|khareedna|khareedne|خریدنا|خریدنے)/.test(qFlat)
+      || (/(purchase|buy|khareed|خرید)/.test(qFlat) && /(how|kaise|کیسے|طریقہ)/.test(qFlat + " " + message));
+    if (purchaseIntent) {
+      const guide = buyGuideReply(lang, crop || "");
+      if (crop) {
+        const ls = listings.filter((l) => sameCrop(l.crop, crop));
+        if (ls.length) {
+          const totalKg = ls.reduce((s, l) => s + l.quantityKg, 0);
+          const livePart = lang === "roman" || lang === "ur"
+            ? `\n\nLive halat: ${crop} is waqt available hai — kul ${totalKg.toLocaleString()} kg:\n${ls.slice(0, 3).map(listingLine).join("\n")}`
+            : `\n\nLive status: ${crop} is available right now — ${totalKg.toLocaleString()} kg in total:\n${ls.slice(0, 3).map(listingLine).join("\n")}`;
+          return done(guide + livePart);
+        }
+        const notAvail = lang === "roman" || lang === "ur"
+          ? `\n\nEk baat: ${crop} is waqt Marketplace par listed nahi hai — maine abhi live stock check kiya hai. Jaise hi koi farmer list karega, upar wala tareeqa istemal karke khareed sakenge.`
+          : `\n\nOne thing: ${crop} is not listed on the Marketplace right now — I checked the live stock just now. As soon as a farmer lists it, you can buy it the way described above.`;
+        return done(guide + notAvail);
+      }
+      return done(guide);
+    }
+    const sellIntent = /(how can i sell|how to sell|sell my|bechna|bechne|فروخت|بیچنا)/.test(qFlat);
+    if (sellIntent) return done(sellGuideReply(lang, me?.role || session?.role || ""));
+  }
 
   // 6A) Kitne users / orders / bids hain — LIVE counts, Atlas se gin
   // kar. "Meri boli" jaisi zaati baat is se bahar hai (wo section 8
@@ -967,7 +1442,9 @@ export async function POST(req) {
     return done("Main AgriConnect ka AI Assistant hoon. Aap mujh se ye pooch sakte hain:\n• Kisi bhi fasal ke baare mein — \"Gandum kitni hai?\" — main live stock dekh kar quantity, price, freshness aur jagah bataoon ga\n• Aaj ka mandi rate — kisi bhi fasal ka, sheher ke hisaab se\n• Warehouse mein kya para hai\n• Mausam ki advisory\n• Urgent Sale ya sab se sasti fasal\n• Loader ke rates aur vehicles\n• Aap ke apne order ya boli ki halat (login ke baad)\n• Ya koi bhi aam sawal ya baat — main aap ka message parh kar usi ka jawab doon ga\nBas jo janna hai wo likh dein — main usi ka jawab doon ga.");
   }
 
-  // 18) Aam sawal / aam sentence — USI ka jawab.
+  // 18) Aam sawal / aam sentence — USI ka jawab. Koi external AI
+  // API nahi hai aur na chahiye: saari samajh isi file ki local
+  // logic hai — intent pehchan, zabaan pehchan, history, live data.
   // (a) Maths.
   const arith = tryArithmetic(message);
   if (arith) {
@@ -977,45 +1454,64 @@ export async function POST(req) {
   for (const [re, fact] of GENERAL_FACTS) {
     if (re.test(qFlat)) return done(fact);
   }
-  // (c) Joke ki farmaish.
+  // (c) Aam ilm jo HISSA 1 se kisi wajah se reh gaya ho.
+  if (/(artificial intelligence|مصنوعی ذہانت)/.test(qFlat)) return done(aiDefinitionReply(lang));
+  if (/(javascript|java script)/.test(qFlat)) return done(jsDefinitionReply(lang));
+  if (/(farming|kheti|زراعت|کھیتی)/.test(qFlat)) return done(farmingReply(lang));
+  if (/(production|paidawar|پیداوار)/.test(qFlat) && /(improve|behtar|بہتر)/.test(qFlat)) return done(improveProductionReply(lang));
+  // (d) Joke ki farmaish.
   if (/(joke|lateefa|latifa|hansi|funny|مزاح|لطیفہ)/.test(qFlat)) {
     return done(JOKES[message.length % JOKES.length]);
   }
-  // (d) Koi external AI API NAHI hai — jaan boojh kar. Pehle yahan ek
-  // optional OpenAI call tha; wahi is assistant ki sab se kamzor kadi
-  // thi (key missing / API down = jawab gayab). Ab har aam sawal ka
-  // jawab ya to upar wale LOCAL hisse se aata hai, ya neeche wale
-  // message-specific jawab se — hamesha isi server par, Atlas ke live
-  // data ke saath ya baghair data ke. User ka message aur farmers ka
-  // data kisi bahar ki service ko NAHI bheja jata.
-  // (e) Aakhri rasta — kabhi bhi apni marzi ka stock message NAHI.
-  // User ke APNE message ko quote karke usi ke baare mein jawab/sawal:
-  // ek statement par usi statement ka iqraar, sawal par usi sawal ke
-  // baare mein wazahat ki darkhwast.
+  // (e) Follow-up jo sirf history se samajh aaye aur upar kahin na
+  // gaya ho: pichli fasal ki price poochhi gayi hai to wo live data
+  // se yahin jawab pati hai.
+  if (!crop && followUpNow && history.length && /(price|rate|qeemat|قیمت)/.test(qFlat)) {
+    const histCrop = cropFromHistory(history, knownCrops);
+    if (histCrop) {
+      const ls = listings.filter((l) => sameCrop(l.crop, histCrop));
+      if (!ls.length) return done(lang === "roman" || lang === "ur"
+        ? `${histCrop} is waqt AgriConnect par listed nahi hai — maine abhi live stock check kiya hai, is liye is ki koi live price maujood nahi.`
+        : `${histCrop} is not listed on AgriConnect right now — I checked the live stock just now, so there is no live price for it.`);
+      const totalKg = ls.reduce((s, l) => s + l.quantityKg, 0);
+      return done(lang === "roman" || lang === "ur"
+        ? `${histCrop} ki live price ye hai — kul ${totalKg.toLocaleString()} kg available hai:\n${ls.slice(0, 5).map(listingLine).join("\n")}`
+        : `The live price of ${histCrop} — ${totalKg.toLocaleString()} kg available in total:\n${ls.slice(0, 5).map(listingLine).join("\n")}`);
+    }
+  }
+  // (f) Wazeh na honay wala message: alfaz pehchane hi na jayein
+  // (gibberish) ya sawal aadha ho — jawab invent NAHI hota, tameez
+  // se wazahat maangi jati hai, user ki apni zabaan mein.
   const ws = words(message);
   const fillerOnly = new Set(["hmm", "hm", "umm", "um", "uh", "huh", "test", "testing", "check", "mic"]);
   if (ws.length === 0 || (ws.length <= 3 && ws.every((w) => fillerOnly.has(w)))) {
-    return done(lang === "roman" || lang === "ur"
-      ? "Main aap ki kya madad karoon? Kisi fasal ka naam likhein, jaise Wheat, Rice ya Potatoes — main live stock dekh kar sirf usi ke baare mein bataoon ga. Ya koi bhi sawal ek jumle mein likh dein, main usi ka jawab doon ga."
-      : "What would you like to know? Write the name of a crop — for example Wheat, Rice or Potatoes — and I will check the live stock and tell you about that crop only. Or write any question in one sentence and I will answer exactly that.");
+    return done(vagueReply(lang));
   }
+  const COMMON_WORDS = new Set([
+    "the", "a", "an", "is", "are", "was", "were", "what", "why", "when", "where", "which", "who", "how", "can", "could", "would", "should", "do", "does", "did", "i", "you", "we", "they", "he", "she", "it", "this", "that", "my", "your", "our", "me", "him", "her", "us", "them", "please", "tell", "give", "show", "want", "need", "like", "know", "about", "for", "to", "of", "in", "on", "at", "and", "or", "but", "if", "so", "very", "much", "many", "more", "good", "best", "help", "thanks", "thank", "hello", "hi", "yes", "no", "ok",
+    "kya", "hai", "hain", "ka", "ki", "ke", "mein", "se", "ko", "ne", "aur", "ye", "wo", "mera", "meri", "aap", "tum", "mujhe", "batao", "karo", "karna", "chahiye", "nahi", "kab", "kahan", "kaise", "kyun", "kaun", "kitna", "kitne", "acha", "theek",
+  ]);
+  const latinWs = ws.filter((w) => /^[a-z]+$/.test(w));
+  const gibberish = latinWs.length >= 2 && latinWs.every((w) => !COMMON_WORDS.has(w) && !ROMAN_URDU_WORDS.has(w) && !FUZZY_STOP.has(w));
   const looksLikeQuestion = message.includes("?") || /^(kya|kitn|kahan|kab|kyun|kiun|kaise|kaun|kon|what|why|when|where|which|who|how|is|are|do|does|can|could|would|should|batao|bata)\b/i.test(message.trim());
-  if (looksLikeQuestion) {
-    return done(lang === "roman" || lang === "ur"
-      ? `Aap ka sawal hai: "${message}" — is sawal ka jawab main pakki taur par nahi de sakta ke kahin ghalat maloomat na de doon. Thora aur wazeh karke yehi sawal ek jumle mein likh dein, main usi ka jawab doon ga. Aur agar ye AgriConnect ke baare mein hai — kisi fasal ka naam, mandi rate, loader ya apna order — to wo lafz likh dein, main live data se foran bata doon ga.`
-      : `Your question is: "${message}" — I do not want to guess and give you wrong information on this one. Please write the same question a little more clearly in one sentence and I will answer exactly that. And if it is about AgriConnect — a crop's name, a mandi rate, a loader, or your own order — write that word and I will answer from the live data right away.`);
+  if (gibberish || looksLikeQuestion) {
+    return done(lang === "ur"
+      ? "معذرت، آپ کا سوال مجھے پوری طرح سمجھ نہیں آیا — میں غلط جواب نہیں دینا چاہتا۔ کیا آپ اسے تھوڑا اور واضح لکھ سکتے ہیں؟ اگر بات AgriConnect کی ہے تو فصل کا نام، mandi rate، warehouse یا اپنے order کا ذکر کر دیں، میں live data سے فوراً بتا دوں گا۔"
+      : lang === "roman"
+        ? "Maaf kijiye, aap ka sawal mujhe poori tarah samajh nahi aaya — main ghalat jawab nahi dena chahta. Kya aap ise thora aur wazeh likh sakte hain? Agar baat AgriConnect ki hai to fasal ka naam, mandi rate, warehouse ya apne order ka zikr kar dein, main live data se foran bata doon ga."
+        : "Sorry, I did not fully understand that question — and I do not want to guess and give you a wrong answer. Could you write it a little more clearly? If it is about AgriConnect, mention the crop name, a mandi rate, a warehouse or your order, and I will answer from the live data right away.");
   }
   return done(lang === "ur"
-    ? `میں نے آپ کا message پڑھ لیا ہے: "${message}" — اس پر میرا جواب یہ ہے کہ اس بات کو تھوڑا اور واضح کر دیں: آپ اس کے بارے میں اصل میں کیا جاننا چاہتے ہیں؟ ایک جملے میں لکھ دیں — یا کسی فصل کا نام لکھیں، میں live stock دیکھ کر اسی کے بارے میں بتاؤں گا۔`
+    ? "جی، بولیے — کیا پوچھنا ہے؟ اپنا سوال لکھ دیں، میں اسی کا جواب دوں گا۔"
     : lang === "roman"
-      ? `Main ne aap ka message parh liya hai: "${message}" — is par mera jawab ye hai ke is baat ko thora aur wazeh kar dein: aap is ke baare mein asal mein kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`
-      : `I read your message: "${message}" — my answer is to ask you to make it a little clearer: what exactly would you like to know about it? Write it in one sentence — or write the name of a crop and I will check the live stock and tell you about that crop.`);
+      ? "Ji, boliye — kya poochna hai? Apna sawal likh dein, main usi ka jawab doon ga."
+      : "Sure — what would you like to know? Write your question and I will answer it.");
   } catch {
     // Live-data wale hisse mein koi bhi exception aaye — jawab phir bhi
     // JSON mein, ISI message ke baare mein aata hai. Kabhi 500 nahi,
     // kabhi generic network error nahi.
     return done(lang === "roman" || lang === "ur"
-      ? `Aap ka message parh liya hai: "${message}" — is par live data wala jawab is waqt nahi ban saka. Yehi message ek baar phir bhejein, ya kisi fasal ka naam likh kar bhejein — main usi ka jawab doon ga. Salaam, pehchan, maths ya aam sawal ho to wo main baghair data ke bhi foran bata deta hoon.`
-      : `I read your message: "${message}" — I could not build the live-data answer for it just now. Send the same message once more, or write the name of a crop — I will answer exactly that. A greeting, who you are, maths or a general question I can answer right away without any data.`);
+      ? "Is waqt jawab nahi ban saka — yehi sawal ek baar phir bhejein, main jawab doon ga. Salaam, pehchan, maths ya aam sawal ho to wo main baghair data ke bhi foran bata deta hoon."
+      : "I could not build the answer just now — send the same question once more and I will answer it. A greeting, who you are, maths or a general question I can answer right away without any data.");
   }
 }

@@ -40,7 +40,7 @@ const WELCOME = {
   farmer:
     "Assalam-o-Alaikum! Main aap ka AI Assistant hoon — aap ke farm business ke liye. Jo poochna hai, bas likh dein: “Meri boli kitni aayi?”, “Meri kamai kitni hai?”, “Mera order kahan hai?”, aaj ka mandi rate, ya warehouse ki halat — main live data dekh kar sirf usi cheez ka jawab doon ga jo aap poochhen ge.",
   buyer:
-    "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about a crop, your order, or any question at all — and I will read your message and answer exactly that. For crops I check the live stock first: whether it is available, how much, the price, and where it is.",
+    "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about a crop, your order, or any question at all — and I will answer exactly that. For crops I check the live stock first: whether it is available, how much, the price, and where it is.",
 };
 
 const SUBTITLE = {
@@ -73,6 +73,18 @@ export default function AiAssistant({ audience = "buyer" }) {
   // hai; ye sirf aakhri hifazat hai.)
   function localFallback(q) {
     const t = q.toLowerCase().trim();
+    // Casual chat: "mera aik sawal h apse" par sirf "Ji, zaroor —
+    // sawal likh dein", aur khaali filler ("hmm", "gg blk",
+    // "or btaye", "what") par ek chhoti fitri line. Koi template
+    // nahi, koi fasal invent nahi hoti.
+    if (/(mera (aik|ek) sawal|aik sawal|ek sawal|i have a question|one question)/.test(t) && !/(kitna|kitne|kitni|kahan|kab|price|rate|chahiye|stock|order)/.test(t)) {
+      return "Ji, zaroor — apna sawal likh dein, main jawab doon ga.";
+    }
+    const vagueWords = new Set(["hmm", "hm", "hmmm", "umm", "um", "uh", "huh", "gg", "blk", "or", "aur", "btaye", "bataein", "bataiye", "boliye", "bolo", "what"]);
+    const vws = t.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+    if (vws.length > 0 && vws.length <= 3 && vws.every((w) => vagueWords.has(w))) {
+      return "Ji, boliye — kya poochna hai?";
+    }
     if (/^(assalam|salam|salaam|hello|hi|hey|aoa)\b/.test(t)) {
       return "Walaikum Salam! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.";
     }
@@ -88,16 +100,48 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (/(main kaun|mera naam|who am i)/.test(t)) {
       return "Aap ke is sawal ka jawab aap ke AgriConnect account se aata hai. Agar aap login hain to apne portal ke AI Assistant se yehi poochein — wahan main aap ka naam, role aur sheher aap ke account se bata doon ga.";
     }
+    if (/(artificial intelligence|مصنوعی ذہانت)/.test(t)) {
+      return "Artificial Intelligence (AI) wo technology hai jis mein computer aur machines insaan ki tarah sochna, seekhna aur faislay karna seekh jati hain — jaise awaz pehchanna, zabaan samajhna aur tasveerein pehchanna.";
+    }
+    if (/(javascript|java script)/.test(t)) {
+      return "JavaScript aik programming language hai jo websites ko interactive banane ke liye use hoti hai. HTML se page ka structure banta hai, CSS se khoobsurti, aur JavaScript se us mein harkat aati hai — jaise button dabane par kuch hona ya baghair reload ke nayi maloomat aana.";
+    }
+    if (/(farming|kheti|زراعت|کھیتی)/.test(t)) {
+      return "Farming (kheti baari) ka matlab hai faslein ugana aur maveshi paalna taake khoraak aur khaam maal mile. Is mein zameen ki tayyari, beej bona, pani dena, khaad daalna, keeron se hifazat aur fasal kaatna shamil hai. Pakistan mein Wheat, Rice, Corn, Cotton aur Sugarcane bari faslein hain.";
+    }
+    if (/(how can i sell|how to sell|sell my|bechna|فروخت|بیچنا)/.test(t)) {
+      return "Apni fasal bechne ka tareeqa: Farmer portal mein \"Add New Crop\" se fasal ka naam, quantity, price per kg aur sheher likh kar listing publish karein — buyers Buy Now karenge ya boli lagayenge, aur aap \"Live Bids\" mein boli accept ya reject kar sakte hain. Jaldi bikne wali fasal ke liye Urgent Sale lagayein.";
+    }
+    if (/(how can i purchase|how to purchase|how can i buy|how to buy|khareedna|خریدنا)/.test(t)) {
+      return "Khareedne ka tareeqa: Marketplace mein fasal search karein, listing khol kar quantity, price aur freshness dekhein, phir \"Buy Now\" dabayein ya apni boli laga dein. Payment delivery tak AgriConnect ke paas mehfooz rehti hai, aur \"My Orders\" mein address likh kar loader choose karne par fasal aap tak pohnch jati hai.";
+    }
+    if (/(how are you|kya haal|kaise ho|کیسے ہو)/.test(t)) {
+      return "Main bilkul theek hoon, shukria! Aap batayein, main aap ki kya madad karoon?";
+    }
     const looksQ = q.includes("?") || /^(kya|kitn|kahan|kab|kyun|kaise|kaun|what|why|when|where|which|who|how|batao)\b/i.test(q.trim());
     return looksQ
-      ? `Aap ka sawal hai: "${q}" — is ka live jawab is lamhe server se nahi aa saka. Yehi sawal ek baar phir bhejein, main usi ka jawab doon ga. Kisi fasal ka naam likhein to main live stock se usi ki quantity, price aur jagah bata doon ga.`
-      : `Main ne aap ka message parh liya hai: "${q}" — is par mera jawab ye hai ke is baat ko thora aur wazeh kar dein: aap is ke baare mein asal mein kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`;
+      ? "Is sawal ka live jawab is lamhe server se nahi aa saka — yehi sawal ek baar phir bhejein, main usi ka jawab doon ga."
+      : "Ji, boliye — kya poochna hai? Apna sawal likh dein, main jawab doon ga.";
+  }
+
+  function newConversation() {
+    if (busy) return;
+    setMsgs([{ from: "ai", text: WELCOME[audience] || WELCOME.buyer }]);
+    setInput("");
   }
 
   async function send(text) {
     const q = (text ?? input).trim();
     if (!q || busy) return;
     setInput("");
+    // Conversation memory: pichli baat-cheet (aakhri 10 messages)
+    // har naye message ke saath server ko jati hai, taake follow-up
+    // sawal ("What about its price?") pichli fasal se samajh aaye.
+    // History sirf isi chat ki hai — koi aur user ka data nahi.
+    const history = msgs
+      .slice(-10)
+      .map((m) => ({ role: m.from === "me" ? "user" : "assistant", content: m.text }))
+      .filter((m) => m.content && m.content.trim());
     setMsgs((m) => [...m, { from: "me", text: q }]);
     setBusy(true);
     // Urdu mode chipakta hai: "mujhse Urdu mein baat karo" kehne par
@@ -113,7 +157,7 @@ export default function AiAssistant({ audience = "buyer" }) {
       preferredLang = localStorage.getItem("agc-ai-lang") || "";
     } catch { preferredLang = ""; }
     try {
-      const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q, preferredLang }) });
+      const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q, preferredLang, history }) });
       const raw = await r.text();
       let d = null;
       try { d = JSON.parse(raw); } catch { d = null; }
@@ -201,6 +245,15 @@ export default function AiAssistant({ audience = "buyer" }) {
           </p>
           <p className="truncate text-xs text-[#bbf7d0]">{SUBTITLE[audience] || SUBTITLE.buyer}</p>
         </div>
+        <button
+          type="button"
+          onClick={newConversation}
+          disabled={busy}
+          aria-label="New conversation — clear this chat"
+          className="shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/25 disabled:opacity-60"
+        >
+          New chat
+        </button>
       </header>
       <div ref={scrollRef} className="h-80 space-y-2.5 overflow-y-auto overscroll-contain bg-[#fbfdf8] p-4">
         {msgs.map((m, i) => (
