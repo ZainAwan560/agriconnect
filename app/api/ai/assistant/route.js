@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { getSessionUser } from "@/lib/auth";
 import Listing from "@/models/Listing";
+import Warehouse from "@/models/Warehouse";
 import Stock from "@/models/Stock";
 import MandiRate from "@/models/MandiRate";
 import WeatherAlert from "@/models/WeatherAlert";
@@ -26,6 +27,12 @@ import Bid from "@/models/Bid";
 //    stock message nahi.
 // Matching hamesha WORD BOUNDARY par hoti hai: "price" ke andar "rice"
 // nahi dhoondha jata, aur "this"/"chahiye" ke andar "hi" salaam nahi banta.
+
+// Warehouse model ko sirf REGISTER karne ke liye import kiya gaya hai:
+// Mongoose populate("warehouse") usi model ko dhoondta hai, aur Next.js
+// mein har route apna alag bundle hai — model wahan register nahi hota
+// jahan wo import nahi hua. (Neeche HISSA 2 ke comment mein poori kahani.)
+void Warehouse;
 
 // ---------- language ----------
 function detectLang(text) {
@@ -337,20 +344,74 @@ export async function POST(req) {
   }
 
   // ---- HISSA 2: LIVE DATA (Atlas) — hamesha try/catch ke andar ----
+  // LIVE BUG (10 Dec 2026, dusri baar): dashboard aur /api/listings par
+  // data aa raha tha, lekin AI ke HAR stock sawal par "database se rabta
+  // nahi ho raha" aata tha. Asal wajah connection NAHI thi — is route ki
+  // listings query `.populate("warehouse", …)` karti thi, lekin Warehouse
+  // model is file mein import hi nahi tha. Next.js mein har route ek
+  // alag serverless bundle hai: jo model import nahi hua, wo is function
+  // ki Mongoose registry mein hota hi nahi, aur populate chalti hi
+  // "Schema hasn't been registered for model \"Warehouse\"" throw kar
+  // deti thi. /api/listings sirf seller populate karta hai (User har
+  // jagah registered hai), is liye wahan sab theek tha; yahan ek hi
+  // bada try/catch teeno queries (listings + stock + mandi) ko bandhe
+  // hue tha, is liye ek populate ki ghalti poora live-data hissa maar
+  // kar jhooti "database unreachable" report ban jati thi.
+  // FIX: (1) Warehouse model upar import karke register kar diya;
+  // (2) data ab LAYER BY LAYER load hota hai — pehle WOHI query jo
+  // /api/listings (marketplace) chalata hai (sirf seller populate,
+  // createdAt desc) — yehi is route ka asal data rasta hai; warehouse
+  // ke naam us ke UPAR ek alag, optional enrichment hai jo fail ho to
+  // listings phir bhi jawab deti hain; stock aur mandi bhi apne apne
+  // try/catch mein hain taake ek query ki nakami baqi ko na mare.
+  // "Database unreachable" wala jawab ab SIRF tab aata hai jab
+  // marketplace wali asal query bhi kuch na la sake.
   let me = null;
   let listings = [];
   let stock = [];
   let mandi = [];
-  try {
-    await connectDB();
-    me = session ? await User.findById(session.sub).lean() : null;
-    listings = await Listing.find({ status: "active" })
-      .populate("seller", "name city")
-      .populate("warehouse", "name city")
-      .lean();
-    stock = await Stock.find({}).populate("warehouse", "name city").populate("owner", "name").lean();
-    mandi = await MandiRate.find({}).lean();
-  } catch {
+  let liveDataOk = false;
+  try { await connectDB(); } catch { /* neeche liveDataOk false rahega */ }
+  {
+    try { me = session ? await User.findById(session.sub).lean() : null; } catch { me = null; }
+    // ASAL QUERY — bilkul /api/listings wali: yehi dashboard/marketplace
+    // par chalti hai aur yehi yahan stock ka jawab banati hai.
+    try {
+      listings = await Listing.find({ status: "active" })
+        .populate("seller", "name city rating ratingCount verified")
+        .sort({ createdAt: -1 })
+        .lean();
+      liveDataOk = true;
+    } catch { listings = []; }
+    // ENRICHMENT (optional): jin listings ka crop kisi warehouse mein
+    // stored hai, un par warehouse ka naam sheher ke saath laga do.
+    // Ye fail ho jaye to bhi upar wali listings bilkul kaam ki hain —
+    // listingLine sirf naam na hone par "at the farm" kehti hai.
+    if (liveDataOk) {
+      try {
+        const stored = await Listing.find({ status: "active", warehouse: { $ne: null } })
+          .populate("warehouse", "name city")
+          .select("warehouse")
+          .lean();
+        const whById = new Map(
+          stored.filter((r) => r.warehouse).map((r) => [String(r._id), r.warehouse])
+        );
+        if (whById.size) {
+          listings = listings.map((l) => {
+            const w = whById.get(String(l._id));
+            return w ? { ...l, warehouse: w } : l;
+          });
+        }
+      } catch { /* warehouse ke naam optional hain */ }
+      try {
+        stock = await Stock.find({}).populate("warehouse", "name city").populate("owner", "name").lean();
+      } catch {
+        try { stock = await Stock.find({}).populate("owner", "name").lean(); } catch { stock = []; }
+      }
+      try { mandi = await MandiRate.find({}).lean(); } catch { mandi = []; }
+    }
+  }
+  if (!liveDataOk) {
     // Database se rabta nahi hua — phir bhi jawab ISI message ke baare
     // mein, JSON mein, baghair kisi generic network error ke. Ghalat
     // number dene se behtar hai imaandari se ye kehna.
