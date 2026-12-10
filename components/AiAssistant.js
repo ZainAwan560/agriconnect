@@ -34,45 +34,6 @@ const CHIPS = {
     "Loader ka rate kya hai?",
     "How much wheat is in stock?",
   ],
-  loader: [
-    "Assalam o Alaikum",
-    "Main kaun hoon?",
-    "Loader ka rate kya hai?",
-    "How much wheat is in stock?",
-    "Aaj wheat ka mandi rate kya hai?",
-    "Warehouse mein kya para hai?",
-    "What is on Urgent Sale right now?",
-    "Payment kaise milti hai?",
-  ],
-  warehouse: [
-    "Assalam o Alaikum",
-    "Main kaun hoon?",
-    "Warehouse mein kya para hai?",
-    "How much wheat is in stock?",
-    "Aaj wheat ka mandi rate kya hai?",
-    "Loader ka rate kya hai?",
-    "Which crop is the cheapest?",
-  ],
-  admin: [
-    "Assalam o Alaikum",
-    "Main kaun hoon?",
-    "How much wheat is in stock?",
-    "Aaj ke mandi rates kya hain?",
-    "Warehouse mein kya para hai?",
-    "Loader ka rate kya hai?",
-    "What is on Urgent Sale right now?",
-    "Full stock report",
-  ],
-  general: [
-    "Assalam o Alaikum",
-    "Aap kaun hain?",
-    "How much wheat is in stock?",
-    "Aaj wheat ka mandi rate kya hai?",
-    "Warehouse mein kya para hai?",
-    "Loader ka rate kya hai?",
-    "What is on Urgent Sale right now?",
-    "Order kaise karte hain?",
-  ],
 };
 
 const WELCOME = {
@@ -80,23 +41,11 @@ const WELCOME = {
     "Assalam-o-Alaikum! Main aap ka AI Assistant hoon — aap ke farm business ke liye. Jo poochna hai, bas likh dein: “Meri boli kitni aayi?”, “Meri kamai kitni hai?”, “Mera order kahan hai?”, aaj ka mandi rate, ya warehouse ki halat — main live data dekh kar sirf usi cheez ka jawab doon ga jo aap poochhen ge.",
   buyer:
     "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about a crop, your order, or any question at all — and I will read your message and answer exactly that. For crops I check the live stock first: whether it is available, how much, the price, and where it is.",
-  loader:
-    "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about delivery jobs, loader rates, a crop, or any question at all — and I will read your message and answer exactly that, from the live data.",
-  warehouse:
-    "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about stored stock, warehouses, a crop, or any question at all — and I will read your message and answer exactly that, from the live data.",
-  admin:
-    "Assalam-o-Alaikum! I am the AgriConnect AI Assistant. Write anything — live stock, mandi rates, warehouses, loaders, or any question at all — and I will read your message and answer exactly that, from the live data.",
-  general:
-    "Assalam-o-Alaikum! I am the AgriConnect AI Assistant. Write anything — a crop question, a rate, or any question at all — and I will read your message and answer exactly that. For crops I check the live stock first: whether it is available, how much, the price, and where it is.",
 };
 
 const SUBTITLE = {
   farmer: "Aap ke farm business ke liye — live data se jawab",
   buyer: "Live stock, mandi rates & your orders",
-  loader: "Jobs, rates aur live stock — jo poochhen, usi ka jawab",
-  warehouse: "Stored stock aur live data — jo poochhen, usi ka jawab",
-  admin: "Live platform data — jo poochhen, usi ka jawab",
-  general: "Reads your message, answers your message",
 };
 
 export default function AiAssistant({ audience = "buyer" }) {

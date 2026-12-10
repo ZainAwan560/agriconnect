@@ -7,7 +7,7 @@
 // 5 featured crops), Trusted Across Pakistan numbers, How It Works —
 // POORI section ke peeche agriculture photo (login-hero) halki wash ke
 // saath, 5 steps + "Together for a Greener Tomorrow" badge, live Mandi
-// board, AI Assistant banner, One Crop One Complete Journey, About,
+// board, One Crop One Complete Journey, About,
 // farmer testimonial, aur original 4-column footer.
 //
 // SERVER-SAFETY NOTE (fmt crash fix barqarar): ye SERVER component hai —
@@ -20,7 +20,6 @@ import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/Reveal";
 import MandiBoard from "@/components/MandiBoard";
 import LeafLogo from "@/components/LeafLogo";
-import AiAssistant from "@/components/AiAssistant";
 import { fmt } from "@/lib/format";
 
 async function getFeatured() {
@@ -333,36 +332,10 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* ---------- live mandi rates + AI banner ---------- */}
+        {/* ---------- live mandi rates ---------- */}
         <section id="mandi" className="mx-auto w-full max-w-7xl scroll-mt-28 px-4 pt-12">
           <Reveal>
             <MandiBoard />
-          </Reveal>
-          <Reveal variant="zoom">
-            <div className="mt-5 overflow-hidden rounded-3xl bg-gradient-to-r from-[#14532d] to-[#16a34a] p-6 text-white shadow-lg sm:p-8">
-              <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-                <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15">
-                  <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" /><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" /></svg>
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-2xl font-extrabold tracking-tight">Ask the AI Assistant</h2>
-                  <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#dcfce7]">
-                    New buyers don&apos;t need to search page by page. Ask in Urdu or English — “Wheat kitna para hai?”,
-                    “Urgent sale mein kya hai?” — and the AI checks the <strong>real current stock</strong> and answers with
-                    quantities, prices, cities and warehouses. Try it right here below — or login as a Buyer for your own orders.
-                  </p>
-                  <p className="font-urdu mt-1 text-[#dcfce7]">اے آئی سے پوچھیں — وہ موجودہ لائیو اسٹاک دیکھ کر مقدار، قیمت اور شہر کے ساتھ جواب دے گا۔</p>
-                </div>
-                <Link href="/login" className="btn-premium shrink-0 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#14532d]">
-                  Login as Buyer →
-                </Link>
-              </div>
-            </div>
-          </Reveal>
-          <Reveal>
-            <div className="mt-5">
-              <AiAssistant audience="general" />
-            </div>
           </Reveal>
         </section>
 

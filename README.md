@@ -22,7 +22,7 @@ agriconnect-nextjs/
 │   ├── marketplace/page.js     ← Public marketplace (Ndugu style)
 │   ├── marketplace/[id]/page.js← Crop detail + bid history
 │   ├── orders/[id]/page.js     ← Order details + journey
-│   ├── farmer/dashboard/       ← Farmer portal
+│   ├── farmer/dashboard/       ← Farmer portal + AI Assistant
 │   ├── buyer/dashboard/        ← Buyer portal + AI Assistant
 │   ├── loader/dashboard/       ← Loader portal
 │   ├── warehouse/dashboard/    ← Warehouse Manager portal

@@ -11,7 +11,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
-import AiAssistant from "@/components/AiAssistant";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -25,7 +24,6 @@ const NAV = [
   { href: "/admin/dashboard#warehouses", label: "Warehouses", icon: "warehouse" },
   { href: "/admin/dashboard#mandi", label: "Mandi & Weather", icon: "cloud" },
   { href: "/admin/dashboard#complaints", label: "Complaints & Support", icon: "chat" },
-  { href: "/admin/dashboard#ai", label: "AI Assistant", icon: "spark" },
 ];
 
 const ROLE_LABEL = { admin: "Admin", farmer: "Farmer", buyer: "Buyer / Customer", loader: "Loader", warehouse: "Warehouse Manager" };
@@ -440,7 +438,6 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant audience="admin" /></div>
         </>
       )}
     </PortalShell>
