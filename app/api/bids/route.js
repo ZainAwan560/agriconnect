@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { connectDB } from "@/lib/mongodb";
+import { getSessionUser } from "@/lib/auth";
+import Bid from "@/models/Bid";
+import Listing from "@/models/Listing";
+import Order from "@/models/Order";
+import Delivery from "@/models/Delivery";
+import Notification from "@/models/Notification";
+
+// POST /api/bids — buyer places a bid. Urgent Sale: agar bid total
+// auto-accept price ko poora kare to order foran ban jata hai.
+export async function POST(req) {
+  await connectDB();
+  const session = await getSessionUser();
+  if (!session || session.role !== "buyer") return NextResponse.json({ error: "Sirf buyer bid kar sakta hai." }, { status: 403 });
+  const { listingId, amountPerKg } = await req.json();
+  const listing = await Listing.findById(listingId);
+  if (!listing || listing.status !== "active") return NextResponse.json({ error: "Listing available nahi hai." }, { status: 400 });
+  const totalAmount = amountPerKg * listing.quantityKg;
+  const bid = await Bid.create({ listing: listing._id, buyer: session.sub, amountPerKg, totalAmount });
+
+  if (listing.urgent && listing.autoAcceptTotal && totalAmount >= listing.autoAcceptTotal) {
+    bid.status = "accepted"; await bid.save();
+    listing.status = "sold"; await listing.save();
+    const order = await Order.create({ listing: listing._id, seller: listing.seller, buyer: session.sub, crop: listing.crop, quantityKg: listing.quantityKg, totalAmount, source: "urgent" });
+    await Delivery.create({ order: order._id, listing: listing._id, crop: listing.crop, quantityKg: listing.quantityKg, fromCity: listing.city, toCity: "" });
+    await Notification.create({ user: listing.seller, title: "Urgent Sale — Auto Accepted!", message: `${listing.crop} ki boli auto-accept ho gayi. Order #${order._id}`, kind: "order", order: order._id });
+    return NextResponse.json({ bid, order, autoAccepted: true }, { status: 201 });
+  }
+  await Notification.create({ user: listing.seller, title: "New Bid Received", message: `${listing.crop} par Rs. ${amountPerKg}/kg ki boli aayi hai.`, kind: "bid" });
+  return NextResponse.json({ bid }, { status: 201 });
+}

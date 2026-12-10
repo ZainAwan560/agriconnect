@@ -1,0 +1,60 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* AgriConnect theme — deep green / gold, Ndugu clean white portals.
+   Poori theme (animations, reveal, menu-stagger) Muse wale project
+   ki theme.css se port ki gayi hai. */
+:root { --bg:#f4f8ec; --surface:#fff; --text:#1a2e1a; --dim:#5f7161; --border:#dce8d2; --accent:#14532d; --accent2:#16a34a; --gold:#d97706; }
+html { scroll-behavior:smooth; }
+body { background:var(--bg); color:var(--text); }
+.font-display { font-family:"Fraunces", Georgia, serif; }
+.font-urdu { font-family:"Noto Nastaliq Urdu", serif; line-height:2.1; }
+.portal-main h2 { font-size:1.125rem; line-height:1.35; }
+.portal-main h3 { font-size:.9375rem; line-height:1.4; }
+.ndugu-scroll { scrollbar-width:none; } .ndugu-scroll::-webkit-scrollbar { display:none; }
+
+@keyframes agc-fade-up { from { opacity:0; transform:translateY(14px);} to { opacity:1; transform:translateY(0);} }
+@keyframes agc-menu-down { from { opacity:0; transform:translateY(-10px);} to { opacity:1; transform:translateY(0);} }
+@keyframes agc-menu-item { from { opacity:0; transform:translateX(-14px);} to { opacity:1; transform:translateX(0);} }
+@keyframes agc-hero-zoom { from { transform:scale(1.07);} to { transform:scale(1);} }
+@keyframes agc-float { 0%,100% { transform:translateY(0);} 50% { transform:translateY(-6px);} }
+@keyframes agc-shimmer { from { background-position:-200% 0;} to { background-position:200% 0;} }
+.anim-page { animation:agc-fade-up .45s cubic-bezier(.22,.8,.32,1) both; }
+.anim-menu { animation:agc-menu-down .3s cubic-bezier(.22,.8,.32,1) both; transform-origin:top center; }
+.anim-float { animation:agc-float 5s ease-in-out infinite; }
+.anim-hero-img { animation:agc-hero-zoom 2.4s cubic-bezier(.22,.8,.32,1) both; }
+.menu-stagger > * { animation:agc-menu-item .38s cubic-bezier(.22,.8,.32,1) both; }
+.menu-stagger > *:nth-child(1){animation-delay:.03s}.menu-stagger > *:nth-child(2){animation-delay:.08s}
+.menu-stagger > *:nth-child(3){animation-delay:.13s}.menu-stagger > *:nth-child(4){animation-delay:.18s}
+.menu-stagger > *:nth-child(5){animation-delay:.23s}.menu-stagger > *:nth-child(6){animation-delay:.28s}
+.menu-stagger > *:nth-child(7){animation-delay:.33s}.menu-stagger > *:nth-child(8){animation-delay:.38s}
+.menu-stagger > *:nth-child(n+9){animation-delay:.43s}
+.gold-strip { background:linear-gradient(100deg,#14532d 0%,#22c55e 30%,#f59e0b 50%,#22c55e 70%,#14532d 100%); background-size:200% 100%; animation:agc-shimmer 7s linear infinite; }
+
+/* Scroll reveal — .is-visible par 1s smooth glide; hidden rest state
+   NAHI hai, taake har control hamesha tappable rahe. */
+@keyframes agc-reveal-up { from { opacity:0; transform:translateY(22px);} to { opacity:1; transform:translateY(0);} }
+@keyframes agc-reveal-left { from { opacity:0; transform:translateX(-26px);} to { opacity:1; transform:translateX(0);} }
+@keyframes agc-reveal-right { from { opacity:0; transform:translateX(26px);} to { opacity:1; transform:translateX(0);} }
+@keyframes agc-reveal-zoom { from { opacity:0; transform:scale(.96) translateY(10px);} to { opacity:1; transform:scale(1) translateY(0);} }
+.reveal.is-visible { animation:agc-reveal-up 1s cubic-bezier(.22,1,.36,1) both; }
+.reveal-left.is-visible { animation-name:agc-reveal-left; }
+.reveal-right.is-visible { animation-name:agc-reveal-right; }
+.reveal-zoom.is-visible { animation-name:agc-reveal-zoom; }
+
+.btn-premium { transition:transform .22s cubic-bezier(.22,.8,.32,1), box-shadow .25s ease, background-color .2s ease; }
+.btn-premium:hover { transform:translateY(-2px); box-shadow:0 16px 34px rgba(20,83,45,.28); }
+.btn-premium:active { transform:translateY(0) scale(.98); }
+.anim-card { transition:transform .25s cubic-bezier(.22,.8,.32,1), box-shadow .25s ease; }
+.anim-card:hover { transform:translateY(-3px); box-shadow:0 14px 32px rgba(20,83,45,.16); }
+.img-zoom { overflow:hidden; } .img-zoom img { transition:transform .7s cubic-bezier(.22,.8,.32,1); }
+.img-zoom:hover img { transform:scale(1.07); }
+input:focus, select:focus, textarea:focus { box-shadow:0 0 0 3px rgba(22,163,74,.16); outline:none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-page,.anim-menu,.menu-stagger > *,.anim-float,.gold-strip,.anim-hero-img,.reveal.is-visible { animation:none; }
+  .anim-card,.btn-premium,.img-zoom img { transition:none; transform:none; }
+  html { scroll-behavior:auto; }
+}

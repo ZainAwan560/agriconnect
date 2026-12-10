@@ -1,0 +1,32 @@
+{
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.5.1",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "next": "^15.1.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.0"
+  },
+  "description": "AgriConnect — Agriculture Management System. Next.js (JavaScript) + MongoDB Atlas, deployed on Vercel (frontend + backend API routes on Vercel).",
+  "devDependencies": {
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
+    "dotenv": "^16.4.7"
+  },
+  "engines": {
+    "node": ">=18.18"
+  },
+  "name": "agriconnect-nextjs",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "next lint",
+    "seed": "node scripts/seed.js",
+    "start": "next start"
+  },
+  "version": "1.0.0"
+}
