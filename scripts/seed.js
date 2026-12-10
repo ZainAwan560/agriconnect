@@ -62,9 +62,12 @@ async function main() {
     { seller: farmerId, crop: "Rice (Basmati)", category: "Rice", quantityKg: 5000, pricePerKg: 120, city: "Lahore", imageUrl: "/images/rice.jpg", freshness: 94, urgent: false, autoAcceptTotal: null, status: "active", warehouse: null, createdAt: new Date(), updatedAt: new Date() },
     { seller: farmerId, crop: "Tomatoes", category: "Tomatoes", quantityKg: 2000, pricePerKg: 45, city: "Multan", imageUrl: "/images/tomatoes.jpg", freshness: 62, urgent: true, autoAcceptTotal: 60000, status: "active", warehouse: null, createdAt: new Date(), updatedAt: new Date() },
   ]);
+  // Har sheher ka APNA mandi rate (Karachi sab se ooncha, Multan
+  // sab se kam) — ek hi rate teeno shehron mein kabhi nahi, aur
+  // Wheat ka mandi rate listing price (Rs. 34) se alag hai.
   const mandi = [];
-  for (const [crop, baseRate] of [["Wheat", 34], ["Rice", 118], ["Corn", 52], ["Potatoes", 38], ["Tomatoes", 48], ["Onions", 42]])
-    for (const city of ["Karachi", "Lahore", "Multan"]) mandi.push({ crop, city, ratePerKg: baseRate, createdAt: new Date(), updatedAt: new Date() });
+  for (const [crop, cityRates] of [["Wheat", [37, 35, 33]], ["Rice", [124, 120, 116]], ["Corn", [55, 52, 50]], ["Potatoes", [41, 38, 36]], ["Tomatoes", [52, 48, 45]], ["Onions", [45, 42, 40]]])
+    ["Karachi", "Lahore", "Multan"].forEach((city, i) => mandi.push({ crop, city, ratePerKg: cityRates[i], createdAt: new Date(), updatedAt: new Date() }));
   await db.collection("mandirates").insertMany(mandi);
   await db.collection("weatheralerts").insertMany([
     { city: "All", title: "Barish ka imkaan", message: "Agley 2 din halki barish — fasal ko dhak kar rakhein.", severity: "warning", createdAt: new Date(), updatedAt: new Date() },

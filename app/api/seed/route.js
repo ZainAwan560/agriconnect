@@ -131,9 +131,17 @@ export async function POST(request) {
       { seller: farmerId, crop: "Tomatoes", category: "Tomatoes", quantityKg: 2000, pricePerKg: 45, city: "Multan", imageUrl: "/images/tomatoes.jpg", freshness: 62, urgent: true, autoAcceptTotal: 60000, status: "active", warehouse: null },
     ]);
 
+    // Har sheher ka APNA mandi rate — Karachi (port, zyada demand)
+    // sab se ooncha, Lahore darmiyana, Multan (paidaishi ilaqa)
+    // sab se kam. Ek hi rate teeno shehron mein KABHI nahi: purana
+    // seed Wheat ka Rs. 34 teeno shehron mein daal deta tha, jo
+    // farmer ki apni listing price (Rs. 34/kg) hi lagti thi aur AI
+    // use teeno shehron ka "alag" mandi rate bana kar pesh karta
+    // tha. Wheat ke mandi rates listing price se bhi alag rakhe
+    // gaye hain taake dono kabhi mix na hon.
     const mandi = [];
-    for (const [crop, baseRate] of [["Wheat", 34], ["Rice", 118], ["Corn", 52], ["Potatoes", 38], ["Tomatoes", 48], ["Onions", 42]])
-      for (const city of ["Karachi", "Lahore", "Multan"]) mandi.push({ crop, city, ratePerKg: baseRate });
+    for (const [crop, cityRates] of [["Wheat", [37, 35, 33]], ["Rice", [124, 120, 116]], ["Corn", [55, 52, 50]], ["Potatoes", [41, 38, 36]], ["Tomatoes", [52, 48, 45]], ["Onions", [45, 42, 40]]])
+      ["Karachi", "Lahore", "Multan"].forEach((city, i) => mandi.push({ crop, city, ratePerKg: cityRates[i] }));
     await MandiRate.insertMany(mandi);
 
     await WeatherAlert.insertMany([

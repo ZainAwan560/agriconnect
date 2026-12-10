@@ -953,24 +953,28 @@ export async function POST(req) {
   let cookieLang = "";
   try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
   const stickyLang = ["ur", "en", "roman"].includes(preferredLang) ? preferredLang : ["ur", "en", "roman"].includes(cookieLang) ? cookieLang : "";
-  const stickyUrdu = !explicitLang && stickyLang === "ur";
   // Zabaan ka faisla: (1) wazeh switch ki farmaish sab se upar —
   // jawab usi lamhe se nayi zabaan mein; (2) Urdu script → Urdu;
-  // (3) chipka hua Urdu mode: user ne "mujhse urdu mein baat karo"
-  // kaha tha, wo Roman mein likhe to bhi jawab Urdu script mein
-  // milta hai jab tak wo khud English/Roman na kahe; (4) warna
-  // message ki apni zabaan (detectLang). English mode chipakna
-  // isi se hota hai: English switch ke baad ke English / follow-up
-  // messages detectLang se English hi rehte hain, aur cookie
-  // (neeche done() mein set hoti hai) mode ko mehfooz rakhti hai.
+  // (3) CHIPKA HUA mode (cookie / preferredLang): user ne ek dafa
+  // zabaan chun li to wo mode HAR agle jawab par lagu rehta hai —
+  // comprehension check ("tum samajh gaye main kya keh raha hoon")
+  // sameet — jab tak user khud nayi switch farmaish na kare ya
+  // Urdu script mein na likhe. Purani ghalti: sticky sirf Urdu ke
+  // liye lagu tha (stickyUrdu), is liye "ab english mein baat karo"
+  // ke BAAD Roman Urdu mein likha gaya comprehension sawal bhi
+  // detectLang se Roman Urdu ban kar Roman mein hi jawab pa leta
+  // tha — English mode chipakta hi nahi tha. Ab teeno zabaanon ka
+  // mode barabar chipakta hai; (4) warna message ki apni zabaan
+  // (detectLang).
   let lang;
   if (explicitLang) {
     lang = explicitLang;
   } else if (/[؀-ۿݐ-ݿ]/.test(message)) {
     lang = "ur";
+  } else if (stickyLang) {
+    lang = stickyLang;
   } else {
-    const detected = detectLang(normalized);
-    lang = stickyUrdu && detected === "roman" ? "ur" : detected;
+    lang = detectLang(normalized);
   }
 
   const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "السلام"].includes(words(message)[0] || "");
@@ -1397,6 +1401,23 @@ export async function POST(req) {
   const requestedKg = qtyMatch ? parseInt(qtyMatch[1].replace(/,/g, ""), 10) : null;
 
   const listingLine = (l) => `• ${l.crop}: ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}`;
+  // Auto-accept hamesha HISAB KE SAATH: farmer ne POORI quantity
+  // ke liye ek TOTAL set kiya hota hai (masalan Tomatoes 2,000 kg
+  // ke liye stored total Rs. 60,000) — ye listing ki per-kg price
+  // (Rs. 45/kg → kul Rs. 90,000) se mukhtalif, aksar kam, hota hai
+  // kyunke Urgent Sale par farmer discount deta hai. Sirf "total
+  // Rs. 60,000" likhna 45 × 2,000 = 90,000 ke saath confusing tha.
+  // Ab total ke saath us ki effective per-kg qeemat bhi likhi jati
+  // hai (total ÷ quantity: 60,000 ÷ 2,000 = Rs. 30/kg), taake ek
+  // hi jawab ke andar hisaab hamesha milta-julta aur check-able
+  // rahe — kabhi aisa total nahi jo saath likhi price × quantity
+  // se mel na khaye.
+  const autoAcceptNote = (l) => {
+    if (!l.autoAcceptTotal) return "";
+    const perKg = l.autoAcceptTotal / l.quantityKg;
+    const perKgTxt = Number.isInteger(perKg) ? String(perKg) : perKg.toFixed(2).replace(/\.?0+$/, "");
+    return ` — auto-accept (farmer-set total for the full lot): Rs. ${l.autoAcceptTotal.toLocaleString()} = Rs. ${perKgTxt}/kg × ${l.quantityKg.toLocaleString()} kg`;
+  };
 
   // URGENT / kharab hoti fasal — hamesha LIVE stock pehle:
   // "tomato kharab ho raha hai jaldi bechna hai kya karoon" ka
@@ -1410,7 +1431,7 @@ export async function POST(req) {
     const urgentMine = mine.filter((l) => l.urgent);
     const canonical = mine[0]?.crop || crop;
     if (urgentMine.length) {
-      const lines = urgentMine.slice(0, 4).map((l) => `${listingLine(l)}${l.autoAcceptTotal ? ` — auto-accept price: total Rs. ${l.autoAcceptTotal.toLocaleString()}` : ""}`);
+      const lines = urgentMine.slice(0, 4).map((l) => `${listingLine(l)}${autoAcceptNote(l)}`);
       let bidNote = "";
       const myUrgent = me ? urgentMine.filter((l) => String(l.seller?._id || l.seller || "") === String(me._id)) : [];
       if (myUrgent.length) {
@@ -1724,12 +1745,35 @@ export async function POST(req) {
               ? `\n\nCompare karne ke liye (ye mandi rate nahi, listing price hai): AgriConnect Marketplace par ${crop} is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg mein mil rahi hai.`
               : `\n\nFor comparison (this is a listing price, not a mandi rate): ${crop} is available on the AgriConnect Marketplace at Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg.`)
         : (lang === "roman" || lang === "ur" ? `\nAlbata ${crop} is waqt AgriConnect Marketplace par sale ke liye list nahi hai.` : `\nNote: ${crop} is not listed for sale on the AgriConnect Marketplace right now.`);
+      const rateValues = mine.map((r) => r.ratePerKg);
+      const allSameRate = mine.length > 1 && rateValues.every((v) => v === rateValues[0]);
+      if (allSameRate) {
+        // Board par is fasal ka rate HAR sheher mein EK hi darj hai
+        // (purana seed har sheher ke liye ek hi base rate daalta
+        // tha — Wheat teeno shehron mein Rs. 34, jo listing price
+        // jaisa lagta tha). Ek hi number ko teen "alag" sheher
+        // rates ki tarah pesh karna ghalat hai: imaandari se wahi
+        // kehna hai ke board par rate same hai. Jab board par har
+        // sheher ka apna rate hoga (naya seed / Admin update), to
+        // neeche wala rasta khud alag alag sheher rates dikhayega.
+        const cityNames = mine.map((r) => r.city).join(", ");
+        return done((lang === "ur"
+          ? `آج ${crop} کا mandi rate live board پر تینوں شہروں (${cityNames}) میں SAME ہے: Rs. ${rateValues[0]}/kg — board پر ہر شہر کے لیے الگ rate درج نہیں ہے۔`
+          : lang === "roman"
+            ? `Aaj ${crop} ka mandi rate live mandi board par teeno shehron (${cityNames}) mein SAME hai: Rs. ${rateValues[0]}/kg — board par har sheher ke liye alag rate darj nahi hai.`
+            : `Today's mandi rate for ${crop} is the SAME in all the cities on the live board (${cityNames}): Rs. ${rateValues[0]}/kg — the board does not list a separate rate per city.`) + marketLine);
+      }
       return done(`${lang === "roman" || lang === "ur" ? `Aaj ${crop} ka mandi rate (live mandi board se) ye hai:` : `Today's mandi rate for ${crop} (from the live mandi board):`}\n${mine.map((r) => `• ${r.city}: Rs. ${r.ratePerKg}/kg`).join("\n")}${marketLine}`);
     }
     if (!mandi.length) return done("Abhi mandi rates available nahi hain — board khaali hai.");
     const byCrop = new Map();
     for (const r of mandi) { const a = byCrop.get(r.crop) || []; a.push(r); byCrop.set(r.crop, a); }
-    const lines = [...byCrop.entries()].map(([c, rs]) => `• ${c}: ${rs.map((r) => `${r.city} Rs. ${r.ratePerKg}`).join(", ")}/kg`);
+    const lines = [...byCrop.entries()].map(([c, rs]) => {
+      const sameRate = rs.length > 1 && rs.every((r) => r.ratePerKg === rs[0].ratePerKg);
+      return sameRate
+        ? `• ${c}: Rs. ${rs[0].ratePerKg}/kg (${lang === "roman" || lang === "ur" ? "teeno shehron mein same" : "same in all cities"})`
+        : `• ${c}: ${rs.map((r) => `${r.city} Rs. ${r.ratePerKg}`).join(", ")}/kg`;
+    });
     return done(`${lang === "roman" || lang === "ur" ? "Aaj ke live mandi rates ye hain (Rs. per kg):" : "Today's live mandi rates (Rs. per kg):"}\n${lines.join("\n")}`);
   }
 
@@ -1853,7 +1897,7 @@ export async function POST(req) {
     if (!urgent.length) return done(lang === "roman" || lang === "ur"
       ? "Is waqt koi Urgent Sale live nahi hai — maine abhi live stock check kiya hai."
       : "There is no Urgent Sale live right now — I checked the live stock just now.");
-    return done(`Is waqt ${urgent.length} Urgent Sale(s) live hain:\n${urgent.slice(0, 6).map((l) => `${listingLine(l)}${l.autoAcceptTotal ? ` — auto-accept at total Rs. ${l.autoAcceptTotal.toLocaleString()}` : ""}`).join("\n")}\n\nYe faslein jaldi bik rahi hain — Marketplace mein Urgent wali listing khol kar foran Buy Now kar dein.`);
+    return done(`Is waqt ${urgent.length} Urgent Sale(s) live hain:\n${urgent.slice(0, 6).map((l) => `${listingLine(l)}${autoAcceptNote(l)}`).join("\n")}\n\nYe faslein jaldi bik rahi hain — Marketplace mein Urgent wali listing khol kar foran Buy Now kar dein.`);
   }
   if (!knowledgeAsk && /(cheapest|sasta|sasti|saste|sab se kam|kam rate|kam qeemat|low(est)? price|سستا|سستی)/.test(qFlat)) {
     const cheapest = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg).slice(0, 5);
