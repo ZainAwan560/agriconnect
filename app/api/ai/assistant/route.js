@@ -41,7 +41,7 @@ void Warehouse;
 // chuke hote hain, is liye ghalat spelling par bhi zabaan sahi
 // pehchani jati hai aur jawab USI zabaan mein aata hai.
 const ROMAN_URDU_WORDS = new Set([
-  "hai", "hain", "ho", "mein", "me", "mujhe", "mera", "meri", "mere", "tum", "aap", "kaun", "kon",
+  "hai", "hain", "ho", "mein", "mujhe", "mera", "meri", "mere", "tum", "aap", "kaun", "kon",
   "batao", "bataein", "bataiye", "kitna", "kitne", "kitni", "kya", "chahiye", "wala", "wali", "karo",
   "karna", "nahi", "nahin", "ka", "ki", "ke", "fasal", "faslein", "gandum", "gehu", "gehun", "chawal",
   "tamatar", "aloo", "pyaz", "makai", "kahan", "kab", "kyun", "kiun", "milega", "mil", "salaam", "salam",
@@ -53,20 +53,48 @@ const ROMAN_URDU_WORDS = new Set([
   "poochein", "madad", "kheti", "khet", "faslon", "qeemat", "sasta", "mehnga", "taaza",
 ]);
 
+// MAZBOOT (strong) Roman Urdu nishaniyan — ye alfaz English mein
+// kabhi istemal nahi hote, is liye in mein se EK bhi mil jaye to
+// message Roman Urdu hai. Ye bilkul waisa hi usool hai jaisa
+// preview (pre-live) assistant ka tha: wahan bhi sirf khaas
+// nishaniyan (mein / mujhe / batao / hai / kitna / fasal …) Roman
+// Urdu ka faisla karti theen — aam English lafz "me" NAHI. Purani
+// Next.js ghalti yehi thi: "me" ko Roman Urdu lafz gin liya gaya
+// tha aur chhote jumle ka usool (1 hit + ≤4 alfaz = Roman) chal
+// para tha, is liye "Tell me about corn" ka jawab Roman Urdu mein
+// aa gaya. Ab: ek mazboot nishani, ya do aam Roman alfaz, lazmi
+// hain — warna English.
+const ROMAN_STRONG_WORDS = new Set([
+  "hai", "hain", "mein", "mujhe", "mera", "meri", "mere", "aap", "kaun", "kon",
+  "batao", "bataein", "bataiye", "kitna", "kitne", "kitni", "kya", "chahiye",
+  "fasal", "faslein", "gandum", "gehu", "gehun", "chawal", "tamatar", "aloo",
+  "pyaz", "makai", "kahan", "kab", "kyun", "kiun", "milega", "salaam", "salam",
+  "assalam", "alaikum", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise",
+  "haal", "theek", "acha", "achha", "kuch", "sakta", "sakti", "hoga", "hogi",
+  "liye", "bare", "baare", "bechna", "khareedna", "sawal", "apse", "aapko",
+  "kabhi", "abhi", "zaroor", "bilkul", "samajh", "samjhao", "samjhayen",
+  "poochna", "poochein", "madad", "kheti", "khet", "qeemat", "sasta", "mehnga",
+  "taaza", "sab", "nahi", "nahin", "karo", "karna", "wala", "wali",
+]);
+
 function detectLang(text) {
   const raw = String(text || "");
   // Urdu script (Arabic block) kahin bhi ho to jawab Urdu script mein.
   if (/[؀-ۿݐ-ݿ]/.test(raw)) return "ur";
   const ws = words(raw);
   if (!ws.length) return "en";
+  let strongHits = 0;
   let romanHits = 0;
-  for (const w of ws) if (ROMAN_URDU_WORDS.has(w)) romanHits += 1;
-  // Ek bhi mazboot Roman Urdu lafz (mujhe / batao / bare / mein ke
-  // saath) ya kul alfaz ka teesra hissa Roman Urdu ho to Roman Urdu.
-  // Warna English — "How are you?" / "What is JavaScript?" kabhi
-  // Roman Urdu nahi bante kyunke un ka koi lafz is list mein nahi.
-  if (romanHits >= 2 || (romanHits >= 1 && ws.length <= 4)) return "roman";
-  if (romanHits / ws.length >= 0.3) return "roman";
+  for (const w of ws) {
+    if (ROMAN_URDU_WORDS.has(w)) romanHits += 1;
+    if (ROMAN_STRONG_WORDS.has(w)) strongHits += 1;
+  }
+  // Roman Urdu SIRF tab: kam az kam ek mazboot nishani, ya kam az
+  // kam do aam Roman Urdu alfaz. "Tell me about corn" / "Tell me
+  // about wheat" mein ek bhi nishani nahi — wo English hain aur un
+  // ka jawab English mein hi aayega. "Mujhe makai ke bare mein
+  // batao" mein mujhe / makai / bare / batao — Roman Urdu.
+  if (strongHits >= 1 || romanHits >= 2) return "roman";
   return "en";
 }
 
@@ -1346,14 +1374,54 @@ export async function POST(req) {
     const storedOfCrop = stock.filter((s) => sameCrop(s.crop, crop) && !(s.listing && all.some((l) => String(l._id) === String(s.listing))));
     const storedKg = storedOfCrop.reduce((s, r) => s + r.quantityKg, 0);
     const canonical = all[0]?.crop || storedOfCrop[0]?.crop || crop;
-    const guide = lang === "roman" || lang === "ur"
-      ? `Khareedne ke liye: Marketplace kholein, "${canonical}" search karein, phir listing par Buy Now dabayein — ya wahan apni boli (bid) laga dein.`
-      : `To buy it: open the Marketplace, search "${canonical}", then tap Buy Now on the listing — or place your bid there.`;
+    // MASHWARA HAMESHA USER KE APNE ROLE / PORTAL KA HOTA HAI (JWT
+    // se mila role): Farmer ko kabhi Buyer portal nahi bheja jata,
+    // aur Buyer ko hi "Favourites & Alerts" ka price-alert mashwara
+    // milta hai kyunke wo sirf Buyer portal mein hai.
+    const myRole = me?.role || session?.role || "";
+    const guide = myRole === "farmer"
+      ? (lang === "ur"
+          ? `اپنی فصل بیچنے کے لیے ان rates سے موازنہ کر کے اپنے Farmer portal میں "Add New Crop" سے لسٹنگ لگائیں۔`
+          : lang === "roman"
+            ? `Apni fasal bechne ke liye in rates se muqabla karke apne Farmer portal mein "Add New Crop" se listing lagayein.`
+            : `To sell your own crop, compare with these rates and list it from "Add New Crop" in your Farmer portal.`)
+      : (lang === "ur"
+          ? `خریدنے کے لیے: Marketplace کھولیں، "${canonical}" تلاش کریں، پھر لسٹنگ پر Buy Now دبائیں — یا وہیں اپنی بولی (bid) لگا دیں۔`
+          : lang === "roman"
+            ? `Khareedne ke liye: Marketplace kholein, "${canonical}" search karein, phir listing par Buy Now dabayein — ya wahan apni boli (bid) laga dein.`
+            : `To buy it: open the Marketplace, search "${canonical}", then tap Buy Now on the listing — or place your bid there.`);
     if (!all.length) {
-      const storedNote = storedKg > 0 ? `\nAlbata ${storedKg.toLocaleString()} kg ${canonical} ${storedOfCrop[0]?.warehouse?.name || "warehouse"} mein pari hai, lekin abhi wo sale ke liye list nahi hai.` : "";
-      return done(lang === "roman" || lang === "ur"
-        ? `${canonical} is waqt AgriConnect par sale ke liye available NAHI hai — maine abhi live stock check kiya hai, is ki koi listing nahi hai.${storedNote}\n\nAap ye kar sakte hain: Buyer portal mein "Favourites & Alerts" khol kar ${canonical} ka price alert laga dein — jaise hi koi farmer ${canonical} list karega, aap ko notification mil jayega.`
-        : `${canonical} is NOT available for sale on AgriConnect right now — I checked the live stock just now and there is no ${canonical} listing.${storedNote}\n\nWhat you can do: open "Favourites & Alerts" in your Buyer portal and set a price alert for ${canonical}.`);
+      const whName = storedOfCrop[0]?.warehouse?.name || "warehouse";
+      const storedNote = storedKg > 0
+        ? (lang === "ur"
+            ? `\nالبتہ ${storedKg.toLocaleString()} کلو ${canonical} ${whName} میں پڑی ہے، لیکن ابھی وہ فروخت کے لیے لسٹ نہیں ہے۔`
+            : lang === "roman"
+              ? `\nAlbata ${storedKg.toLocaleString()} kg ${canonical} ${whName} mein pari hai, lekin abhi wo sale ke liye list nahi hai.`
+              : `\nNote: ${storedKg.toLocaleString()} kg of ${canonical} is stored at ${whName}, but it is not listed for sale right now.`)
+        : "";
+      const head = lang === "ur"
+        ? `${canonical} اس وقت AgriConnect پر فروخت کے لیے موجود نہیں ہے — میں نے ابھی live stock چیک کیا ہے، اس کی کوئی لسٹنگ نہیں ہے۔`
+        : lang === "roman"
+          ? `${canonical} is waqt AgriConnect par sale ke liye available NAHI hai — maine abhi live stock check kiya hai, is ki koi listing nahi hai.`
+          : `${canonical} is NOT available for sale on AgriConnect right now — I checked the live stock just now and there is no ${canonical} listing.`;
+      const advice = myRole === "farmer"
+        ? (lang === "ur"
+            ? `آپ Farmer ہیں — اگر آپ کے پاس ${canonical} ہے تو اپنے Farmer portal میں "Add New Crop" سے خود لسٹ کر دیں؛ buyers اسے فوراً دیکھ سکیں گے۔ یا یہیں آج کا ${canonical} کا mandi rate پوچھ لیں۔`
+            : lang === "roman"
+              ? `Aap Farmer hain — agar aap ke paas ${canonical} hai to apne Farmer portal mein "Add New Crop" se khud list kar dein; buyers use foran dekh sakenge. Ya yahin aaj ka ${canonical} ka mandi rate pooch lein.`
+              : `You are a Farmer — if you have ${canonical}, list it yourself from "Add New Crop" in your Farmer portal and buyers will see it right away. Or ask me for today's mandi rate for ${canonical} here.`)
+        : myRole === "buyer"
+          ? (lang === "ur"
+              ? `آپ یہ کر سکتے ہیں: اپنے Buyer portal میں "Favourites & Alerts" کھول کر ${canonical} کا price alert لگا دیں — جیسے ہی کوئی کسان ${canonical} لسٹ کرے گا، آپ کو اطلاع مل جائے گی۔`
+              : lang === "roman"
+                ? `Aap ye kar sakte hain: apne Buyer portal mein "Favourites & Alerts" khol kar ${canonical} ka price alert laga dein — jaise hi koi farmer ${canonical} list karega, aap ko notification mil jayega.`
+                : `What you can do: open "Favourites & Alerts" in your Buyer portal and set a price alert for ${canonical} — you will be notified the moment a farmer lists it.`)
+          : (lang === "ur"
+              ? `جیسے ہی کوئی کسان ${canonical} لسٹ کرے گا، وہ Marketplace میں نظر آئے گی۔`
+              : lang === "roman"
+                ? `Jaise hi koi farmer ${canonical} list karega, wo Marketplace mein nazar aayegi.`
+                : `As soon as a farmer lists ${canonical}, it will appear in the Marketplace.`);
+      return done(`${head}${storedNote}\n\n${advice}`);
     }
     const inCity = city ? all.filter((l) => l.city.toLowerCase() === city.toLowerCase()) : all;
     if (city && !inCity.length) {
