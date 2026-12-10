@@ -91,7 +91,7 @@ export default function AiAssistant({ audience = "buyer" }) {
     const looksQ = q.includes("?") || /^(kya|kitn|kahan|kab|kyun|kaise|kaun|what|why|when|where|which|who|how|batao)\b/i.test(q.trim());
     return looksQ
       ? `Aap ka sawal hai: "${q}" — is ka live jawab is lamhe server se nahi aa saka. Yehi sawal ek baar phir bhejein, main usi ka jawab doon ga. Kisi fasal ka naam likhein to main live stock se usi ki quantity, price aur jagah bata doon ga.`
-      : `Aap ne kaha: "${q}" — samajh gaya, note kar liya. Is ke baare mein aap kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`;
+      : `Main ne aap ka message parh liya hai: "${q}" — is par mera jawab ye hai ke is baat ko thora aur wazeh kar dein: aap is ke baare mein asal mein kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`;
   }
 
   async function send(text) {
@@ -100,8 +100,20 @@ export default function AiAssistant({ audience = "buyer" }) {
     setInput("");
     setMsgs((m) => [...m, { from: "me", text: q }]);
     setBusy(true);
+    // Urdu mode chipakta hai: "mujhse Urdu mein baat karo" kehne par
+    // pasandeeda zabaan mehfooz ho jati hai aur har agle message ke
+    // saath server ko jati hai, jab tak user English/Roman na kahe.
+    let preferredLang = "";
     try {
-      const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q }) });
+      if (/(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|talk in urdu|speak in urdu|اردو میں بات|اردو میں جواب)/i.test(q)) {
+        localStorage.setItem("agc-ai-lang", "ur");
+      } else if (/(english mein baat|english me baat|roman mein baat|talk in english|speak in english)/i.test(q)) {
+        localStorage.removeItem("agc-ai-lang");
+      }
+      preferredLang = localStorage.getItem("agc-ai-lang") || "";
+    } catch { preferredLang = ""; }
+    try {
+      const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q, preferredLang }) });
       const raw = await r.text();
       let d = null;
       try { d = JSON.parse(raw); } catch { d = null; }

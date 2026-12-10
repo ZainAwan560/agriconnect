@@ -55,6 +55,82 @@ function mentions(q, v) {
   return q.includes(v);
 }
 
+// ---------- typo tolerance (ChatGPT-style samajh) ----------
+// (1) MISSPELLING MAP: aam ghalat spellings pehle seedha kar di jati
+// hain — "warehous" → warehouse, "kitny" → kitne, "hen" → hain,
+// "prise" → price, "godown" → warehouse — taake intent regexes
+// ghalat spelling par bhi wohi samjhein jo sahi spelling par
+// samajhte hain.
+// (2) LEVENSHTEIN fuzzy matching: fasal ke naam ki ghalat spelling
+// ("weet", "rise", "tamato") live crops ke khilaf edit-distance se
+// match hoti hai (neeche findCrop mein) — exact lafz na mile to bhi
+// AI samajh jata hai ke kaun si fasal boli gayi hai.
+const MISSPELLING_MAP = {
+  warehous: "warehouse",
+  warehose: "warehouse",
+  wharehouse: "warehouse",
+  warehoue: "warehouse",
+  godown: "warehouse",
+  godwon: "warehouse",
+  godam: "warehouse",
+  godaam: "warehouse",
+  kitny: "kitne",
+  kitni: "kitni",
+  hen: "hain",
+  hein: "hain",
+  prise: "price",
+  prce: "price",
+  prisee: "price",
+  qeemat: "price",
+  qimat: "price",
+  fasal: "fasal",
+  fasil: "fasal",
+  crope: "crop",
+  croopes: "crops",
+  stok: "stock",
+  stck: "stock",
+  availble: "available",
+  availabe: "available",
+  sastaa: "sasta",
+  mehngaa: "mehnga",
+  mahnga: "mehnga",
+  ware: "warehouse",
+};
+
+/** Poore message par misspelling map lagata hai (word by word). */
+function applyMisspellings(raw) {
+  return raw
+    .toLowerCase()
+    .split(/(\s+)/)
+    .map((part) => {
+      const key = part.replace(/[^\p{L}\p{N}]/gu, "");
+      const fixed = MISSPELLING_MAP[key];
+      return fixed ? part.replace(key, fixed) : part;
+    })
+    .join("");
+}
+
+/** Classic Levenshtein edit distance — do lafzon ke darmiyan kitne
+ * akshar badalne / jorne / hatane parte hain. */
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  let curr = new Array(n + 1).fill(0);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[n];
+}
+
 // ---------- crops ----------
 const CROP_SYNONYMS = {
   wheat: ["gandum", "gandam", "gehun", "gehu", "genhu", "kanak", "گندم"],
@@ -106,9 +182,35 @@ function cropVariants(name) {
   return [...out];
 }
 
+// Ye aam lafz fuzzy crop match se bahar hain — warna "rate" ghalti
+// se "rice" ban jata (levenshtein distance sirf 2 hai).
+const FUZZY_STOP = new Set([
+  "rate", "rates", "price", "prices", "loader", "order", "orders", "bids", "bid", "crop", "crops",
+  "fasal", "faslein", "stock", "mandi", "kya", "hai", "hain", "kitna", "kitne", "kitni", "kaun",
+  "kon", "batao", "available", "chahiye", "wala", "wali", "mein", "kahan", "kab", "kyun", "kaise",
+  "user", "users", "total", "abhi", "sab", "acha", "warehouse", "city", "sheher", "live", "data",
+]);
+
 function findCrop(q, known) {
   for (const crop of known) {
     if (cropVariants(crop).some((v) => v.length >= 3 && mentions(q, v))) return crop;
+  }
+  // Fuzzy rasta: exact lafz na mile to har lafz ko live crops ke
+  // variants se levenshtein distance par tol kar dekho — "weet"
+  // Wheat se, "rise" Rice se aur "tamato" Tomatoes se sirf 1–2
+  // aksharon ki doori par hain, is liye wahi fasal samjhi jayegi.
+  for (const w of words(q)) {
+    if (w.length < 4 || FUZZY_STOP.has(w) || !/^[a-z]+$/.test(w)) continue;
+    let best = null;
+    let bestD = 3;
+    for (const crop of known) {
+      for (const v of cropVariants(crop)) {
+        if (v.length < 4 || !/^[a-z]+$/.test(v)) continue;
+        const d = levenshtein(w, v);
+        if (d < bestD) { bestD = d; best = crop; }
+      }
+    }
+    if (best && bestD <= 2) return best;
   }
   return null;
 }
@@ -127,11 +229,15 @@ const GREETING_FILLER = new Set([
   "adaab", "adab", "walaikum", "wa", "o", "good", "morning", "afternoon", "evening", "bhai", "sir",
   "janab", "dost", "yaar", "warahmatullah", "warahmatullahi", "wabarakatuh", "barakatuh", "rahmatullah",
   "السلام", "علیکم", "عليكم", "سلام", "وعلیکم", "وعليكم", "ورحمة", "الله", "وبركاته",
+  // Urdu-script salaam ke mukammal variants: السلام علیکم ورحمتہ اللہ
+  // (وبرکاتہ) — ہ/ة aur ھ کی har shakl, taake poora salaam bhi sirf
+  // salaam hi samjha jaye, koi aur sawal nahi.
+  "ورحمتہ", "ورحمة", "اللہ", "اللّه", "وبرکاتہ", "وبركاتہ", "رحمتہ", "رحمة", "برکاتہ", "بركاتہ", "ورحمۃ",
 ]);
 
 function isGreetingOnly(raw) {
   const ws = words(raw);
-  if (ws.length === 0 || ws.length > 6) return false;
+  if (ws.length === 0 || ws.length > 8) return false;
   const has = ws.some((w) => ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "aoa", "hello", "hi", "hey", "adaab", "السلام", "سلام"].includes(w));
   return has && ws.every((w) => GREETING_FILLER.has(w));
 }
@@ -234,21 +340,45 @@ const JOKES = [
 //      kabhi generic network error nahi.
 export async function POST(req) {
   let message = "";
+  let preferredLang = "";
   try {
     const body = await req.json().catch(() => ({}));
     message = String(body.message || "").trim();
+    preferredLang = String(body.preferredLang || body.lang || "").trim().toLowerCase();
   } catch {
     message = "";
   }
   if (!message) return NextResponse.json({ reply: "Aap ne koi message nahi bheja — jo poochna hai, wo likh kar bhejein, main usi ka jawab doon ga." });
-  const lang = detectLang(message);
-  const q = ` ${message.toLowerCase()} `;
-  const qFlat = message.toLowerCase();
+  // Typo tolerance: saari matching NORMALIZED message par hoti hai
+  // (misspelling map laga kar) — asal message sirf jawab mein quote
+  // karne ke liye mehfooz rehta hai.
+  const normalized = applyMisspellings(message);
+  const q = ` ${normalized} `;
+  const qFlat = normalized;
 
-  const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam"].includes(words(message)[0] || "");
-  const done = (reply) => NextResponse.json({
-    reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
-  });
+  // Urdu mode: "mujhse Urdu mein baat karo" kaha jaye to jawab Urdu
+  // script mein milta hai AUR mode chipak jata hai (sticky) — client
+  // preferredLang bhejta hai, aur server cookie bhi set karta hai,
+  // is liye baad wale messages bhi Urdu mein hi jawab pate hain jab
+  // tak user English/Roman mein baat karne ko na kahe.
+  const asksUrdu = /(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu me jawab|urdu mein bolo|talk in urdu|speak in urdu|reply in urdu|اردو میں بات|اردو میں جواب|اردو میں بولو)/.test(qFlat) || /اردو/.test(message) && /(بات|جواب|بولو|بولیں)/.test(message);
+  const asksOtherLang = /(english mein baat|english me baat|roman mein baat|roman urdu mein|talk in english|speak in english|انگریزی میں بات)/.test(qFlat);
+  let cookieLang = "";
+  try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
+  const stickyUrdu = !asksOtherLang && (asksUrdu || preferredLang === "ur" || cookieLang === "ur");
+  const lang = stickyUrdu ? "ur" : detectLang(message);
+
+  const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "السلام"].includes(words(message)[0] || "");
+  const done = (reply) => {
+    const res = NextResponse.json({
+      reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
+    });
+    try {
+      if (asksUrdu) res.cookies.set("ai-lang", "ur", { path: "/", maxAge: 60 * 60 * 24 * 30 });
+      if (asksOtherLang) res.cookies.set("ai-lang", "", { path: "/", maxAge: 0 });
+    } catch { /* cookie optional hai — client ka preferredLang hi kaafi hai */ }
+    return res;
+  };
 
   // Session sirf httpOnly cookie + JWT se milta hai — is ke liye database
   // NAHI chahiye, aur JWT ke andar user ka naam aur role pehle se hote
@@ -259,11 +389,27 @@ export async function POST(req) {
 
   // ---- HISSA 1: LOCAL jawab (koi database, koi external API nahi) ----
   if (isGreetingOnly(message)) {
+    // Salaam ka jawab SIRF Walaikum Salam + "kya madad karoon?" hai —
+    // is ke ilawa kuch nahi: na fasal ka sawal, na lambi pehchan.
+    // Urdu script wala mukammal salaam (السلام علیکم ورحمتہ اللہ) bhi
+    // yehi chhota jawab pata hai.
     return done(lang === "ur"
-      ? `وعلیکم السلام، ${sessionName}! میں AgriConnect کا AI Assistant ہوں۔ جو بھی پوچھنا ہے، بس لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔`
+      ? "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟"
       : lang === "roman"
-        ? `Walaikum Salam, ${sessionName}! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.`
-        : `Walaikum Salam, ${sessionName}! I am the AgriConnect AI Assistant. Write whatever you want to ask — I read your message and answer exactly that.`);
+        ? `Walaikum Salam, ${sessionName}! Main aap ki kya madad kar sakta hoon?`
+        : `Walaikum Salam, ${sessionName}! How can I help you?`);
+  }
+  // "Mujhse Urdu mein baat karo" — jawab Urdu script mein, aur mode
+  // chipak jata hai: done() cookie set karta hai aur client
+  // preferredLang mehfooz kar leta hai, is liye aage ke messages bhi
+  // Urdu mein jawab pate hain.
+  if (asksUrdu) {
+    return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
+  }
+  if (asksOtherLang) {
+    return done(lang === "roman"
+      ? "Theek hai! Ab se main aap se isi zabaan mein baat karoon ga jis mein aap likhein ge. Jo poochna hai, bas likh dein."
+      : "Alright! From now on I will reply in the language you write in. Just write whatever you want to ask.");
   }
   if (isThanksOnly(message)) {
     return done(lang === "roman" || lang === "ur" ? "Khushi hui madad karke! Agar kisi aur cheez ke baare mein poochna ho to bas likh dein." : "You are welcome! If you want to ask about anything else, just write it.");
@@ -426,10 +572,13 @@ export async function POST(req) {
   // 1) Salaam → sirf salaam ka jawab.
   if (isGreetingOnly(message)) {
     return done(lang === "ur"
-      ? `وعلیکم السلام، ${myName}! میں AgriConnect کا AI Assistant ہوں۔ جو بھی پوچھنا ہے، بس لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔`
+      ? "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟"
       : lang === "roman"
-        ? `Walaikum Salam, ${myName}! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.`
-        : `Walaikum Salam, ${myName}! I am the AgriConnect AI Assistant. Write whatever you want to ask — I read your message and answer exactly that.`);
+        ? `Walaikum Salam, ${myName}! Main aap ki kya madad kar sakta hoon?`
+        : `Walaikum Salam, ${myName}! How can I help you?`);
+  }
+  if (asksUrdu) {
+    return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
   }
   if (isThanksOnly(message)) {
     return done(lang === "roman" || lang === "ur" ? "Khushi hui madad karke! Agar kisi aur cheez ke baare mein poochna ho to bas likh dein." : "You are welcome! If you want to ask about anything else, just write it.");
@@ -498,6 +647,135 @@ export async function POST(req) {
   const requestedKg = qtyMatch ? parseInt(qtyMatch[1].replace(/,/g, ""), 10) : null;
 
   const listingLine = (l) => `• ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}`;
+
+  // 6A) Kitne users / orders / bids hain — LIVE counts, Atlas se gin
+  // kar. "Meri boli" jaisi zaati baat is se bahar hai (wo section 8
+  // mein hai), ye sirf kul tadaad ka sawal hai.
+  if (!knowledgeAsk && !crop && /(kitne|kitni|kitna|how many|total|count|کتنے)/.test(qFlat)
+    && /(user|users|order|orders|bid|bids|boli|farmer|farmers|buyer|buyers|loader|loaders|manager)/.test(qFlat)
+    && !/(meri|mera|mere|my )/.test(qFlat)) {
+    let userCount = 0, farmerCount = 0, buyerCount = 0, loaderCount = 0, whCount = 0, orderCount = 0, bidCount = 0;
+    try { userCount = await User.countDocuments({}); } catch { userCount = 0; }
+    try { farmerCount = await User.countDocuments({ role: "farmer" }); } catch { farmerCount = 0; }
+    try { buyerCount = await User.countDocuments({ role: "buyer" }); } catch { buyerCount = 0; }
+    try { loaderCount = await User.countDocuments({ role: "loader" }); } catch { loaderCount = 0; }
+    try { whCount = await User.countDocuments({ role: "warehouse" }); } catch { whCount = 0; }
+    try { orderCount = await Order.countDocuments({}); } catch { orderCount = 0; }
+    try { bidCount = await Bid.countDocuments({}); } catch { bidCount = 0; }
+    const lines = [
+      `• Kul users: ${userCount} (Farmer: ${farmerCount}, Buyer: ${buyerCount}, Loader: ${loaderCount}, Warehouse Manager: ${whCount})`,
+      `• Kul orders: ${orderCount}`,
+      `• Kul bids (boliyan): ${bidCount}`,
+      `• Live crop listings: ${listings.length}`,
+    ];
+    return done(lang === "ur"
+      ? `اس وقت live data کے مطابق:\n${lines.join("\n")}`
+      : lang === "roman"
+        ? `Is waqt live data ke mutabiq:\n${lines.join("\n")}`
+        : `Right now, from the live data:\n${lines.join("\n")}`);
+  }
+
+  // 6B) "Kaun kaun si fasal hai" / "Abhi kitne crops hain" — AI KHUD
+  // ja kar live stock dekhta hai: kul tadaad + har fasal ki list
+  // (naam, quantity, price, sheher, freshness). Naam pooch kar wapas
+  // nahi bhejna.
+  if (!knowledgeAsk && !crop && /(fasal|crop|crops|listing)/.test(qFlat)
+    && /(kaun|kon|kitne|kitni|list|batao|dikhao|hai|hain|available|abhi|saari|sari|sab|which|what|show|konsi|kaunsi)/.test(qFlat)
+    && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|sab se achi|sab se achhi)/.test(qFlat)) {
+    if (!listings.length) return done(lang === "ur"
+      ? "اس وقت کوئی فصل live نہیں ہے — Marketplace خالی ہے۔ جیسے ہی کوئی farmer فصل list کرے گا، وہ یہاں نظر آئے گی۔"
+      : lang === "roman"
+        ? "Is waqt koi fasal live nahi hai — Marketplace khaali hai. Jaise hi koi farmer fasal list karega, wo yahan nazar aayegi."
+        : "No crop is live right now — the Marketplace is empty. As soon as a farmer lists a crop, it will show here.");
+    const byCrop = new Map();
+    for (const l of listings) {
+      const c = byCrop.get(l.crop) || { kg: 0, n: 0, min: l.pricePerKg, max: l.pricePerKg, cities: new Set(), fresh: 0 };
+      c.kg += l.quantityKg; c.n += 1;
+      c.min = Math.min(c.min, l.pricePerKg); c.max = Math.max(c.max, l.pricePerKg);
+      c.cities.add(l.city); c.fresh = Math.max(c.fresh, l.freshness);
+      byCrop.set(l.crop, c);
+    }
+    const totalKg = listings.reduce((s, l) => s + l.quantityKg, 0);
+    const lines = [...byCrop.entries()].map(([c, t]) => `• ${c}: ${t.kg.toLocaleString()} kg, ${t.min === t.max ? `Rs. ${t.min}/kg` : `Rs. ${t.min}–${t.max}/kg`}, ${t.n} listing(s) — ${[...t.cities].join(", ")}, freshness up to ${t.fresh}%`);
+    return done(lang === "ur"
+      ? `اس وقت کل ${byCrop.size} طرح کی فصلیں live ہیں (${listings.length} listings، کل ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}\n\nکسی ایک فصل کی پوری تفصیل چاہیے تو بس اس کا نام لکھ دیں۔`
+      : lang === "roman"
+        ? `Is waqt kul ${byCrop.size} tarah ki faslein live hain (${listings.length} listings, kul ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}\n\nKisi ek fasal ki poori tafseel chahiye to bas us ka naam likh dein.`
+        : `Right now ${byCrop.size} kinds of crops are live (${listings.length} listings, ${totalKg.toLocaleString()} kg in total):\n${lines.join("\n")}\n\nFor full details of one crop, just write its name.`);
+  }
+
+  // 6C) Sab se kam price / sab se zyada price / sab se achi fasal —
+  // teeno LIVE listings se hisaab karke: cheapest = sab se kam
+  // pricePerKg, mehngi = sab se zyada pricePerKg, best = sab se
+  // zyada freshness, phir sab se zyada quantity.
+  {
+    const cheapestIntent = /(cheapest|sasta|sasti|saste|kam price|price kam|sab se kam|lowest price|سستا|سستی|کم قیمت)/.test(qFlat);
+    const expensiveIntent = /(expensive|mehnga|mehngi|mehnge|zyada price|price zyada|highest price|sab se mehnga|مہنگا|مہنگی)/.test(qFlat)
+      || (/(sab se zyada|sab se ziada)/.test(qFlat) && !/(fresh|taaza|taza)/.test(qFlat));
+    const bestIntent = /(best|behtareen|sab se achi|sab se achhi|sab se acha|sab se achha|achi fasal|achhi fasal|بہترین|اچھی فصل)/.test(qFlat);
+    if (!knowledgeAsk && (cheapestIntent || expensiveIntent || bestIntent)) {
+      if (!listings.length) return done(lang === "roman" || lang === "ur"
+        ? "Is waqt Marketplace par koi fasal listed nahi hai — live stock khaali hai, is liye price ka muqabla nahi ho sakta."
+        : "No crop is listed on the Marketplace right now — the live stock is empty, so prices cannot be compared.");
+      if (bestIntent && !cheapestIntent && !expensiveIntent) {
+        const best = [...listings].sort((a, b) => (b.freshness - a.freshness) || (b.quantityKg - a.quantityKg)).slice(0, 3);
+        return done(lang === "ur"
+          ? `تازگی (freshness) اور مقدار کے حساب سے اس وقت سب سے اچھی فصل ہے:\n${best.map(listingLine).join("\n")}`
+          : lang === "roman"
+            ? `Freshness aur quantity ke hisaab se is waqt sab se achi fasal ye hai:\n${best.map(listingLine).join("\n")}`
+            : `By freshness and quantity, the best crop right now is:\n${best.map(listingLine).join("\n")}`);
+      }
+      if (expensiveIntent && !cheapestIntent) {
+        const top = [...listings].sort((a, b) => b.pricePerKg - a.pricePerKg).slice(0, 3);
+        return done(lang === "ur"
+          ? `اس وقت سب سے زیادہ قیمت والی فصل ہے:\n${top.map(listingLine).join("\n")}`
+          : lang === "roman"
+            ? `Is waqt sab se zyada price wali fasal ye hai:\n${top.map(listingLine).join("\n")}`
+            : `The most expensive crop right now is:\n${top.map(listingLine).join("\n")}`);
+      }
+      const cheap = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg).slice(0, 3);
+      return done(lang === "ur"
+        ? `اس وقت سب سے کم قیمت والی فصل ہے:\n${cheap.map(listingLine).join("\n")}`
+        : lang === "roman"
+          ? `Is waqt sab se kam price wali fasal ye hai:\n${cheap.map(listingLine).join("\n")}`
+          : `The cheapest crop right now is:\n${cheap.map(listingLine).join("\n")}`);
+    }
+  }
+
+  // 6D) "Kaun kaun se warehouse hain" — LIVE warehouses ki list:
+  // naam, sheher, capacity aur is waqt stored kg (live stock se).
+  if (!knowledgeAsk && !crop && /(warehouse)/.test(qFlat)
+    && /(kaun|kon|kitne|kitni|list|batao|dikhao|kahan|hain|hai|which|show|available)/.test(qFlat)
+    && !/(mein kya|kya para|andar kya)/.test(qFlat)) {
+    let warehouses = [];
+    try { warehouses = await Warehouse.find({}).sort({ city: 1 }).lean(); } catch { warehouses = []; }
+    const storedByWh = new Map();
+    for (const r of stock) {
+      const key = r.warehouse?.name || "Warehouse";
+      storedByWh.set(key, (storedByWh.get(key) || 0) + r.quantityKg);
+    }
+    if (!warehouses.length && storedByWh.size) {
+      const lines = [...storedByWh.entries()].map(([nm, kg]) => `• ${nm}: ${kg.toLocaleString()} kg stored`);
+      return done(lang === "roman" || lang === "ur"
+        ? `Is waqt in warehouses mein stock para hai:\n${lines.join("\n")}`
+        : `Stock is currently stored in these warehouses:\n${lines.join("\n")}`);
+    }
+    if (!warehouses.length) return done(lang === "ur"
+      ? "اس وقت کوئی warehouse رجسٹرڈ نہیں ہے — میں نے ابھی live data چیک کیا ہے۔"
+      : lang === "roman"
+        ? "Is waqt koi warehouse registered nahi hai — maine abhi live data check kiya hai."
+        : "No warehouse is registered right now — I checked the live data just now.");
+    const lines = warehouses.map((w) => {
+      const storedKg = storedByWh.get(w.name) || 0;
+      const freeKg = Math.max(0, (w.capacityKg || 0) - storedKg);
+      return `• ${w.name} — ${w.city}${w.address ? `, ${w.address}` : ""}: capacity ${(w.capacityKg || 0).toLocaleString()} kg, abhi stored ${storedKg.toLocaleString()} kg, khaali ${freeKg.toLocaleString()} kg`;
+    });
+    return done(lang === "ur"
+      ? `اس وقت کل ${warehouses.length} warehouses ہیں:\n${lines.join("\n")}`
+      : lang === "roman"
+        ? `Is waqt kul ${warehouses.length} warehouses hain:\n${lines.join("\n")}`
+        : `There are ${warehouses.length} warehouses right now:\n${lines.join("\n")}`);
+  }
 
   // 7) Mera order — sirf logged-in user ke apne orders.
   if (/(mera order|mere order|my order|order kahan|order ka status|order status|meri delivery|my delivery|میرا آرڈر)/.test(qFlat)) {
@@ -727,9 +1005,11 @@ export async function POST(req) {
       ? `Aap ka sawal hai: "${message}" — is sawal ka jawab main pakki taur par nahi de sakta ke kahin ghalat maloomat na de doon. Thora aur wazeh karke yehi sawal ek jumle mein likh dein, main usi ka jawab doon ga. Aur agar ye AgriConnect ke baare mein hai — kisi fasal ka naam, mandi rate, loader ya apna order — to wo lafz likh dein, main live data se foran bata doon ga.`
       : `Your question is: "${message}" — I do not want to guess and give you wrong information on this one. Please write the same question a little more clearly in one sentence and I will answer exactly that. And if it is about AgriConnect — a crop's name, a mandi rate, a loader, or your own order — write that word and I will answer from the live data right away.`);
   }
-  return done(lang === "roman" || lang === "ur"
-    ? `Aap ne kaha: "${message}" — samajh gaya, note kar liya. Is ke baare mein aap kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`
-    : `You said: "${message}" — noted, I read it exactly as you wrote it. What would you like to know about it? Write it in one sentence — or write the name of a crop and I will check the live stock and tell you about that crop.`);
+  return done(lang === "ur"
+    ? `میں نے آپ کا message پڑھ لیا ہے: "${message}" — اس پر میرا جواب یہ ہے کہ اس بات کو تھوڑا اور واضح کر دیں: آپ اس کے بارے میں اصل میں کیا جاننا چاہتے ہیں؟ ایک جملے میں لکھ دیں — یا کسی فصل کا نام لکھیں، میں live stock دیکھ کر اسی کے بارے میں بتاؤں گا۔`
+    : lang === "roman"
+      ? `Main ne aap ka message parh liya hai: "${message}" — is par mera jawab ye hai ke is baat ko thora aur wazeh kar dein: aap is ke baare mein asal mein kya janna chahte hain? Ek jumle mein likh dein — ya kisi fasal ka naam likhein, main live stock dekh kar usi ke baare mein bataoon ga.`
+      : `I read your message: "${message}" — my answer is to ask you to make it a little clearer: what exactly would you like to know about it? Write it in one sentence — or write the name of a crop and I will check the live stock and tell you about that crop.`);
   } catch {
     // Live-data wale hisse mein koi bhi exception aaye — jawab phir bhi
     // JSON mein, ISI message ke baare mein aata hai. Kabhi 500 nahi,
