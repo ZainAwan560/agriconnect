@@ -7,12 +7,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
+import AiAssistant from "@/components/AiAssistant";
 
 const NAV = [
   { href: "/warehouse/dashboard", label: "My Warehouse", icon: "warehouse" },
   { href: "/warehouse/dashboard#stock", label: "Stock Management", icon: "box" },
   { href: "/warehouse/dashboard#storage", label: "Storage Report & Alerts", icon: "thermo" },
   { href: "/warehouse/dashboard#all", label: "All Warehouses", icon: "grid" },
+  { href: "/warehouse/dashboard#ai", label: "AI Assistant", icon: "spark" },
 ];
 
 export default function WarehouseDashboard() {
@@ -99,6 +101,8 @@ export default function WarehouseDashboard() {
           {!data.warehouses.length && <p className="text-sm text-[#5f7161]">No warehouses yet.</p>}
         </div>
       </section>
+
+      <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant audience="warehouse" /></div>
     </PortalShell>
   );
 }

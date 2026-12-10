@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
+import AiAssistant from "@/components/AiAssistant";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -14,6 +15,7 @@ const NAV = [
   { href: "/loader/dashboard#mine", label: "My Deliveries", icon: "truck" },
   { href: "/loader/dashboard#earnings", label: "Earnings", icon: "wallet" },
   { href: "/loader/dashboard#rates", label: "My Rates & Vehicle", icon: "gauge" },
+  { href: "/loader/dashboard#ai", label: "AI Assistant", icon: "spark" },
 ];
 const NEXT = { accepted: "picked_up", picked_up: "on_the_way", on_the_way: "delivered" };
 const LABEL = { picked_up: "Picked Up", on_the_way: "On The Way", delivered: "Delivered" };
@@ -87,6 +89,8 @@ export default function LoaderDashboard() {
         <h2 className="font-extrabold text-[#14532d]">My Rates &amp; Vehicle</h2>
         <p className="mt-2 rounded-2xl bg-[#f4f8ec] p-4 text-sm">Vehicle: <b>{me.vehicleType || "Not set"}</b> · Capacity: <b>{me.vehicleCapacityKg || 0} kg</b> · Rate: <b>Rs. {me.ratePerKg || 0}/kg</b> — buyers compare loader rates and choose; your rate is shown on every job offer.</p>
       </section>
+
+      <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant audience="loader" /></div>
     </PortalShell>
   );
 }

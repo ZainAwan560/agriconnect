@@ -20,6 +20,7 @@ import SiteHeader from "@/components/SiteHeader";
 import Reveal from "@/components/Reveal";
 import MandiBoard from "@/components/MandiBoard";
 import LeafLogo from "@/components/LeafLogo";
+import AiAssistant from "@/components/AiAssistant";
 import { fmt } from "@/lib/format";
 
 async function getFeatured() {
@@ -348,7 +349,7 @@ export default async function HomePage() {
                   <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#dcfce7]">
                     New buyers don&apos;t need to search page by page. Ask in Urdu or English — “Wheat kitna para hai?”,
                     “Urgent sale mein kya hai?” — and the AI checks the <strong>real current stock</strong> and answers with
-                    quantities, prices, cities and warehouses. Login as a Buyer to try it.
+                    quantities, prices, cities and warehouses. Try it right here below — or login as a Buyer for your own orders.
                   </p>
                   <p className="font-urdu mt-1 text-[#dcfce7]">اے آئی سے پوچھیں — وہ موجودہ لائیو اسٹاک دیکھ کر مقدار، قیمت اور شہر کے ساتھ جواب دے گا۔</p>
                 </div>
@@ -356,6 +357,11 @@ export default async function HomePage() {
                   Login as Buyer →
                 </Link>
               </div>
+            </div>
+          </Reveal>
+          <Reveal>
+            <div className="mt-5">
+              <AiAssistant audience="general" />
             </div>
           </Reveal>
         </section>
