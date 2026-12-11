@@ -7,11 +7,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
+import ChatPanel from "@/components/ChatPanel";
 
 const NAV = [
   { href: "/warehouse/dashboard", label: "My Warehouse", icon: "warehouse" },
   { href: "/warehouse/dashboard#stock", label: "Stock Management", icon: "box" },
   { href: "/warehouse/dashboard#storage", label: "Storage Report & Alerts", icon: "thermo" },
+  { href: "/warehouse/dashboard#bookings", label: "Incoming Bookings", icon: "inbox" },
+  { href: "/warehouse/dashboard#messages", label: "Messages", icon: "chat" },
   { href: "/warehouse/dashboard#all", label: "All Warehouses", icon: "grid" },
 ];
 
@@ -19,10 +22,21 @@ export default function WarehouseDashboard() {
   const router = useRouter();
   const [me, setMe] = useState(null);
   const [data, setData] = useState({ warehouses: [], stock: [] });
+  const [bookings, setBookings] = useState([]);
+  const [bookingMsg, setBookingMsg] = useState("");
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
     fetch("/api/warehouses").then((r) => r.json()).then((d) => setData(d));
+    loadBookings();
   }, []);
+  const loadBookings = () => fetch("/api/bookings").then((r) => r.json()).then((d) => setBookings(d.bookings || [])).catch(() => {});
+  const loadStock = () => fetch("/api/warehouses").then((r) => r.json()).then((d) => setData(d)).catch(() => {});
+  async function answerBooking(bookingId, action) {
+    const res = await fetch("/api/bookings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingId, action }) });
+    const d = await res.json().catch(() => ({}));
+    setBookingMsg(res.ok ? (action === "approve" ? "Booking approve ho gayi — stock warehouse mein add ho gaya!" : "Booking reject kar di gayi.") : d.error || "Jawab nahi gaya, dobara try karein.");
+    loadBookings(); loadStock();
+  }
   if (!me) return <p className="p-6 text-sm">Loading your portal…</p>;
   const used = data.stock.reduce((s, x) => s + x.quantityKg, 0);
   const total = data.warehouses.reduce((s, w) => s + w.capacityKg, 0);
@@ -81,6 +95,36 @@ export default function WarehouseDashboard() {
           ))}
           {!alerts.length && <p className="rounded-xl border border-[#bfdbfe] bg-[#eff6ff] px-3.5 py-2.5 text-[13px] font-semibold text-[#1e40af]">All stored stock is fresh (70%+). No expiry alerts.</p>}
         </div>
+      </section>
+
+      <section id="bookings" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Incoming Bookings</h2>
+        <p className="mt-1 text-sm text-[#5f7161]">Farmers ki storage bookings — Approve karne par crop stock mein add ho jati hai.</p>
+        {bookingMsg && <p role="status" className="mt-2 rounded-xl bg-[#f0fdf4] px-3 py-2 text-sm font-semibold text-[#166534]">{bookingMsg}</p>}
+        <div className="mt-3 space-y-2">
+          {bookings.map((b) => (
+            <div key={b._id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e8ece5] p-4">
+              <div className="text-sm">
+                <p className="font-bold">{b.crop} · {Number(b.quantityKg).toLocaleString()} kg → {b.warehouse?.name || "Warehouse"}</p>
+                <p className="text-[#5f7161]">Farmer: {b.farmer?.name || "Farmer"}{b.farmer?.city ? ` · ${b.farmer.city}` : ""}{b.startDate && b.endDate ? ` · ${b.startDate} se ${b.endDate}` : ""} · {b.days} din</p>
+              </div>
+              {b.status === "pending" ? (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => answerBooking(b._id, "approve")} className="btn-premium rounded-full bg-[#16a34a] px-4 py-2 text-sm font-bold text-white">Approve</button>
+                  <button type="button" onClick={() => answerBooking(b._id, "reject")} className="btn-premium rounded-full border-2 border-[#dc2626] px-4 py-2 text-sm font-bold text-[#dc2626]">Reject</button>
+                </div>
+              ) : (
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status === "approved" ? "bg-[#dcfce7] text-[#166534]" : "bg-[#fee2e2] text-[#991b1b]"}`}>{b.status === "approved" ? "Approved — Stored" : "Rejected"}</span>
+              )}
+            </div>
+          ))}
+          {!bookings.length && <p className="text-sm text-[#5f7161]">No incoming bookings yet — farmer booking bheje to yahan aayegi.</p>}
+        </div>
+      </section>
+
+      <section id="messages" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Messages</h2>
+        <div className="mt-3"><ChatPanel me={me} /></div>
       </section>
 
       <section id="all" className="mt-10 scroll-mt-24">

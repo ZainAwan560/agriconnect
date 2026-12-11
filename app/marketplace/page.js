@@ -51,7 +51,7 @@ export default function MarketplacePage() {
           <button type="button" onClick={() => setUrgentOnly((u) => !u)} aria-pressed={urgentOnly} className={`rounded-full px-4 py-2 text-sm font-bold ${urgentOnly ? "bg-[#b91c1c] text-white" : "bg-[#fef2f2] text-[#b91c1c]"}`}>Urgent Sales</button>
         </div>
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 4) * 90}><CropCard listing={l} /></Reveal>))}
+          {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 4) * 90}><CropCard listing={l} showActions /></Reveal>))}
         </div>
         {!loaded && <p className="mt-6 text-sm text-[#5f7161]">Crops load ho rahi hain…</p>}
         {loaded && loadError && !shown.length && (

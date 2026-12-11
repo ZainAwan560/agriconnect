@@ -180,8 +180,8 @@ export async function PATCH(req) {
       await Notification.create({ user: booking.farmer, title: "Warehouse booking rejected", message: `${booking.warehouse?.name || "Warehouse"} aapki ${booking.crop} booking accept nahi kar saka.`, kind: "warehouse" });
       return NextResponse.json({ ok: true });
     }
-    const listing = await Listing.findById(booking.listing);
-    if (!listing || listing.status !== "active") {
+    const listing = booking.listing ? await Listing.findById(booking.listing) : null;
+    if (booking.listing && (!listing || !["active", "stored"].includes(listing.status))) {
       return NextResponse.json({ error: "Ye crop ab storage ke liye available nahi hai." }, { status: 400 });
     }
     const used = await Stock.find({ warehouse: booking.warehouse._id }).lean();
@@ -191,10 +191,16 @@ export async function PATCH(req) {
     }
     booking.status = "approved";
     await booking.save();
-    listing.status = "stored";
-    listing.warehouse = booking.warehouse._id;
-    await listing.save();
-    await Stock.create({ warehouse: booking.warehouse._id, listing: listing._id, crop: listing.crop, quantityKg: listing.quantityKg, freshness: listing.freshness, owner: booking.farmer });
+    if (listing) {
+      if (booking.quantityKg >= listing.quantityKg) {
+        listing.status = "stored";
+        listing.warehouse = booking.warehouse._id;
+      } else {
+        listing.quantityKg -= booking.quantityKg;
+      }
+      await listing.save();
+    }
+    await Stock.create({ warehouse: booking.warehouse._id, listing: listing?._id || null, crop: booking.crop, quantityKg: booking.quantityKg, freshness: listing?.freshness || 95, owner: booking.farmer });
     await Notification.create({ user: booking.farmer, title: "Warehouse booking approved", message: `Aapki ${booking.crop} (${booking.quantityKg.toLocaleString()} kg) ${booking.warehouse.name} mein store ho gayi hai.`, kind: "warehouse" });
     return NextResponse.json({ ok: true });
   }

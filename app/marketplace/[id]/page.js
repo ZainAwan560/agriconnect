@@ -6,6 +6,7 @@ import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import Reveal from "@/components/Reveal";
+import ListingActions from "@/components/ListingActions";
 import { fmt, listingSku } from "@/lib/format";
 
 const IMG = { Wheat: "/images/wheat.jpg", Rice: "/images/rice.jpg", Corn: "/images/corn.webp", Potatoes: "/images/potatoes.png", Tomatoes: "/images/tomatoes.jpg", Onions: "/images/onions.jpg" };
@@ -15,8 +16,10 @@ async function getData(id) {
   return fetch(`${base}/api/listings/${id}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
 }
 
-export default async function ListingDetailPage({ params }) {
+export default async function ListingDetailPage({ params, searchParams }) {
   const { id } = await params;
+  const sp = (await searchParams) || {};
+  const initialAction = ["buy", "bid", "chat"].includes(sp.action) ? sp.action : "";
   const { listing, bids } = await getData(id);
   if (!listing) return <div className="grid min-h-screen place-items-center"><p>Listing nahi mili. <Link className="font-bold text-[#14532d]" href="/marketplace">Marketplace</Link></p></div>;
   return (
@@ -50,18 +53,16 @@ export default async function ListingDetailPage({ params }) {
           </div>
           <p className="mt-4 text-4xl font-extrabold text-[#d97706]">{fmt(listing.pricePerKg)}<span className="text-base font-semibold text-[#5f7161]"> /kg</span></p>
           <p className="mt-1 text-sm">{listing.quantityKg.toLocaleString()} kg available · Stock value <span className="font-extrabold text-[#16a34a]">{fmt(listing.pricePerKg * listing.quantityKg)}</span></p>
-          {/* Buy Now / Place Bid forms Buyer dashboard ke andar bhi hain;
-              yahan se login ke baad isi listing par wapas bheja jata hai. */}
-          <div className="mt-5 flex flex-wrap gap-3">
-            <Link href={`/login?next=/marketplace/${listing._id}`} className="btn-premium rounded-full bg-[#14532d] px-6 py-3 font-bold text-white">Buy Now</Link>
-            <Link href={`/login?next=/marketplace/${listing._id}`} className="btn-premium rounded-full border-2 border-[#14532d] px-6 py-3 font-bold text-[#14532d]">Place Bid</Link>
-          </div>
+          {/* Buy Now / Place Bid / Message Farmer: signed-in Buyer ko
+              yahin checkout/bid/chat milta hai; logged-out ko login ke
+              baad wapas isi crop par (action ke saath) bheja jata hai. */}
+          <ListingActions listing={listing} initialAction={initialAction} />
           <h2 className="mt-8 text-lg font-extrabold">Bid History</h2>
           <div className="mt-2 space-y-2">
             {(bids || []).map((b) => (
               <p key={b._id} className="flex justify-between rounded-xl bg-[#f4f8ec] px-3 py-2 text-sm">
                 <span className="font-semibold">{b.buyer?.name} · {b.buyer?.city}</span>
-                <span className="font-bold text-[#14532d]">{fmt(b.amountPerKg)}/kg · {b.status}</span>
+                <span className="font-bold text-[#14532d]">{fmt(b.amountPerKg)}/kg{b.quantityKg ? ` · ${Number(b.quantityKg).toLocaleString()} kg` : ""} · {b.status}</span>
               </p>
             ))}
             {!bids?.length && <p className="text-sm text-[#5f7161]">Abhi koi boli nahi aayi.</p>}

@@ -10,7 +10,9 @@ import LoginForm from "@/components/LoginForm";
 
 export const metadata = { title: "Register — AgriConnect" };
 
-export default function RegisterPage() {
+export default async function RegisterPage({ searchParams }) {
+  const sp = (await searchParams) || {};
+  const next = typeof sp.next === "string" ? sp.next : "";
   return (
     <main className="relative min-h-[100dvh] bg-[#0b3d20]">
       <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
@@ -19,12 +21,12 @@ export default function RegisterPage() {
       </div>
       <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-3 py-8">
         <div className="anim-page w-full max-w-md overflow-hidden rounded-3xl border border-[#e3edd8] bg-white shadow-[0_28px_64px_rgba(0,0,0,0.45)]">
-          <LoginForm initialMode="register" />
+          <LoginForm initialMode="register" initialRole={next.startsWith("/marketplace/") ? "buyer" : "farmer"} next={next} />
           <div className="flex items-center justify-between border-t border-[#eef3e6] px-4 py-3 text-[13px] sm:px-5">
             <Link href="/" className="py-1 font-medium text-neutral-500 transition-colors hover:text-[#14532d]">← Back to Home</Link>
             <p className="text-neutral-600">
               Already have an account?{" "}
-              <Link href="/login" className="py-1 font-bold text-[#14532d] underline underline-offset-2">Login</Link>
+              <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="py-1 font-bold text-[#14532d] underline underline-offset-2">Login</Link>
             </p>
           </div>
         </div>

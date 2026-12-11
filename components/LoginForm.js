@@ -37,7 +37,10 @@ const HEADERS = {
   admin: { title: "Admin", img: "/images/login-hero.jpg", imgAlt: "A farmer planting rice seedlings in a green paddy field at sunset", tagline: "The whole system, in one place", urdu: "" },
 };
 
-export default function LoginForm({ initialRole = "farmer", initialMode = "login", fixedRole = null }) {
+export default function LoginForm({ initialRole = "farmer", initialMode = "login", fixedRole = null, next = "" }) {
+  // Buy Now / Place Bid se aaye hon to login ke baad wapas usi crop
+  // par jana hai — dashboard par nahi. Sirf apni site ke path allowed.
+  const safeNext = typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "";
   const router = useRouter();
   const [mode, setMode] = useState(initialMode);
   const [role, setRole] = useState(fixedRole || initialRole);
@@ -70,7 +73,7 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
         setNotice(d.message || "Account created. You can now login below with your email and password.");
         return;
       }
-      router.push(DASH[d.user.role] || "/");
+      router.push(safeNext || DASH[d.user.role] || "/");
       router.refresh();
     } catch {
       setError("Server se rabta nahi hua — dobara try karein.");
@@ -107,6 +110,7 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
         {mode === "login" && (
           <p className="text-center text-[13px] leading-5 text-[#5f7161]">
             Logging in as <span className="font-bold text-[#14532d]">{roleLabel}</span>
+            {safeNext && <span className="block font-semibold text-[#16a34a]">Login ke baad wapas usi crop par jayenge — wahi se Buy / Bid mukammal karein.</span>}
           </p>
         )}
         {mode === "register" && (<>

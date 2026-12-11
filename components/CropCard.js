@@ -19,7 +19,7 @@ function kgFmt(kg) {
   return `${Number(kg || 0).toLocaleString("en-PK")} kg`;
 }
 
-export default function CropCard({ listing }) {
+export default function CropCard({ listing, showActions = false }) {
   const img = listing.imageUrl || IMG[listing.category] || "/images/warehouse.webp";
   const pubBadge =
     listing.status === "stored"
@@ -111,10 +111,20 @@ export default function CropCard({ listing }) {
             Stored at {warehouseName} — loader picks up from the warehouse
           </p>
         ) : null}
-        <div className="mt-auto pt-2">
+        <div className="mt-auto space-y-2 pt-2">
           <Link href={`/marketplace/${listing._id}`} className="btn-premium block rounded-full bg-[#14532d] py-2.5 text-center text-sm font-bold text-white">
             View Details
           </Link>
+          {showActions && ["active", "stored"].includes(listing.status) && (
+            <div className="grid grid-cols-2 gap-2">
+              <Link href={`/marketplace/${listing._id}?action=buy`} className="btn-premium block rounded-full bg-[#16a34a] py-2 text-center text-[13px] font-bold text-white">
+                Buy Now
+              </Link>
+              <Link href={`/marketplace/${listing._id}?action=bid`} className="btn-premium block rounded-full border-2 border-[#14532d] py-2 text-center text-[13px] font-bold text-[#14532d]">
+                Place Bid
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </article>

@@ -11,11 +11,15 @@ import OrderCard from "@/components/OrderCard";
 import CropCard from "@/components/CropCard";
 import CategoryCircles from "@/components/CategoryCircles";
 import Reveal from "@/components/Reveal";
+import ChatPanel from "@/components/ChatPanel";
+import { fmt } from "@/lib/format";
 
 const NAV = [
   { href: "/buyer/dashboard", label: "Marketplace", icon: "cart" },
   { href: "/buyer/dashboard#ai", label: "AI Assistant", icon: "spark" },
   { href: "/buyer/dashboard#orders", label: "My Orders", icon: "receipt" },
+  { href: "/buyer/dashboard#bids", label: "Active Bids", icon: "tag" },
+  { href: "/buyer/dashboard#messages", label: "Messages", icon: "chat" },
   { href: "/buyer/dashboard#transport", label: "Transport & Loaders", icon: "inbox" },
   { href: "/buyer/dashboard#tracking", label: "Delivery Tracking", icon: "truck" },
 ];
@@ -27,6 +31,7 @@ export default function BuyerDashboard() {
   const [me, setMe] = useState(null);
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [bids, setBids] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
   const [category, setCategory] = useState("All");
   const [urgentOnly, setUrgentOnly] = useState(false);
@@ -36,6 +41,7 @@ export default function BuyerDashboard() {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
     fetch("/api/listings").then((r) => { if (!r.ok) throw new Error("listings"); return r.json(); }).then((d) => setListings(d.listings || [])).catch(() => {}).finally(() => setListingsLoaded(true));
     fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
+    fetch("/api/bids").then((r) => r.json()).then((d) => setBids(d.bids || [])).catch(() => {});
     fetch("/api/deliveries").then((r) => r.json()).then((d) => setDeliveries(d.deliveries || [])).catch(() => {});
   }, []);
   const counts = useMemo(() => {
@@ -61,7 +67,7 @@ export default function BuyerDashboard() {
         <button type="button" onClick={() => setUrgentOnly((u) => !u)} aria-pressed={urgentOnly} className={`rounded-full px-4 py-2 text-sm font-bold ${urgentOnly ? "bg-[#b91c1c] text-white" : "bg-[#fef2f2] text-[#b91c1c]"}`}>Urgent Sales</button>
       </div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 3) * 90}><CropCard listing={l} /></Reveal>))}
+        {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 3) * 90}><CropCard listing={l} showActions /></Reveal>))}
       </div>
       {!listingsLoaded && <p className="mt-6 text-sm text-[#5f7161]">Loading crops…</p>}
       {listingsLoaded && !shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
@@ -74,6 +80,30 @@ export default function BuyerDashboard() {
           {orders.map((o) => <OrderCard key={o._id} order={o} />)}
           {!orders.length && <p className="text-sm text-[#5f7161]">No orders yet.</p>}
         </div>
+      </section>
+
+      <section id="bids" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Active Bids</h2>
+        <p className="mt-1 text-sm text-[#5f7161]">Your live bids — the farmer answers from Live Bids in the Farmer portal.</p>
+        <div className="mt-3 space-y-2">
+          {bids.map((b) => (
+            <div key={b._id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e8ece5] p-4">
+              <div className="text-sm">
+                <p className="font-bold">{b.listing?.crop || "Crop"} · {Number(b.quantityKg || b.listing?.quantityKg || 0).toLocaleString()} kg</p>
+                <p className="text-[#5f7161]">Your bid {fmt(b.amountPerKg)}/kg · Total {fmt(b.totalAmount)}{b.listing?.city ? ` · ${b.listing.city}` : ""}</p>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status === "accepted" ? "bg-[#dcfce7] text-[#166534]" : b.status === "rejected" ? "bg-[#fee2e2] text-[#991b1b]" : "bg-[#fef3c7] text-[#92400e]"}`}>
+                {b.status === "pending" ? "Waiting for Farmer" : b.status === "accepted" ? "Accepted — Order Created" : "Rejected"}
+              </span>
+            </div>
+          ))}
+          {!bids.length && <p className="text-sm text-[#5f7161]">No bids yet — open any crop and tap Place Bid.</p>}
+        </div>
+      </section>
+
+      <section id="messages" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Messages</h2>
+        <div className="mt-3"><ChatPanel me={me} /></div>
       </section>
 
       <section id="transport" className="mt-10 scroll-mt-24">

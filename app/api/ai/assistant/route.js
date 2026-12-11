@@ -372,6 +372,23 @@ function isGreetingOnly(raw) {
   return has && ws.every((w) => GREETING_FILLER.has(w));
 }
 
+// Salaam ka jawab Walaikum Salam hai, lekin "hi/hello/hey" ka jawab
+// Walaikum Salam NAHI — wo English greeting hai, jawab bhi English
+// mein "Hi!" hoga (user ki exact zuban).
+function greetingReply(raw, lang, name) {
+  const ws = words(raw);
+  const salaam = ws.some((w) => ["assalam", "assalamualaikum", "assalamu", "alaikum", "alaikom", "salam", "salaam", "aoa", "adaab", "السلام", "سلام"].includes(w));
+  if (!salaam) {
+    if (ws.includes("morning")) return `Good morning, ${name}! How can I help you?`;
+    if (ws.includes("afternoon")) return `Good afternoon, ${name}! How can I help you?`;
+    if (ws.includes("evening")) return `Good evening, ${name}! How can I help you?`;
+    return `Hi, ${name}! How can I help you?`;
+  }
+  if (lang === "ur") return "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟";
+  if (lang === "roman") return `Walaikum Salam, ${name}! Main aap ki kya madad kar sakta hoon?`;
+  return `Walaikum Salam, ${name}! How can I help you?`;
+}
+
 function isThanksOnly(raw) {
   const ws = words(raw);
   if (ws.length === 0 || ws.length > 5) return false;
@@ -1004,11 +1021,7 @@ export async function POST(req) {
     // is ke ilawa kuch nahi: na fasal ka sawal, na lambi pehchan.
     // Urdu script wala mukammal salaam (السلام علیکم ورحمتہ اللہ) bhi
     // yehi chhota jawab pata hai.
-    return done(lang === "ur"
-      ? "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟"
-      : lang === "roman"
-        ? `Walaikum Salam, ${sessionName}! Main aap ki kya madad kar sakta hoon?`
-        : `Walaikum Salam, ${sessionName}! How can I help you?`);
+    return done(greetingReply(message, lang, sessionName));
   }
   // "Mujhse Urdu mein baat karo" — jawab Urdu script mein, aur mode
   // chipak jata hai: done() cookie set karta hai aur client
@@ -1318,11 +1331,7 @@ export async function POST(req) {
 
   // 1) Salaam → sirf salaam ka jawab.
   if (isGreetingOnly(message)) {
-    return done(lang === "ur"
-      ? "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟"
-      : lang === "roman"
-        ? `Walaikum Salam, ${myName}! Main aap ki kya madad kar sakta hoon?`
-        : `Walaikum Salam, ${myName}! How can I help you?`);
+    return done(greetingReply(message, lang, myName));
   }
   if (asksUrdu) {
     return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
@@ -1566,7 +1575,7 @@ export async function POST(req) {
   // nahi bhejna.
   if (!knowledgeAsk && !crop && /(fasal|crop|crops|listing)/.test(qFlat)
     && /(kaun|kon|kitne|kitni|list|batao|dikhao|hai|hain|available|abhi|saari|sari|sab|which|what|show|konsi|kaunsi)/.test(qFlat)
-    && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|sab se achi|sab se achhi)/.test(qFlat)) {
+    && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|achi fasal|achhi fasal|acha crop|sab se achi|sab se achhi)/.test(qFlat)) {
     if (!listings.length) return done(lang === "ur"
       ? "اس وقت کوئی فصل live نہیں ہے — Marketplace خالی ہے۔ جیسے ہی کوئی farmer فصل list کرے گا، وہ یہاں نظر آئے گی۔"
       : lang === "roman"
@@ -1579,6 +1588,11 @@ export async function POST(req) {
       c.min = Math.min(c.min, l.pricePerKg); c.max = Math.max(c.max, l.pricePerKg);
       c.cities.add(l.city); c.fresh = Math.max(c.fresh, l.freshness);
       byCrop.set(l.crop, c);
+    }
+    // "Sirf crops ke naam batao" — SIRF naam, koi quantity/price nahi.
+    if (/(sirf|only|bas)/.test(qFlat) && /(naam|name|names)/.test(qFlat)) {
+      const names = [...byCrop.keys()].map((c) => `• ${c}`).join("\n");
+      return done(lang === "ur" ? `فصلوں کے نام:\n${names}` : lang === "roman" ? `Crops ke naam:\n${names}` : `Crop names:\n${names}`);
     }
     const totalKg = listings.reduce((s, l) => s + l.quantityKg, 0);
     const lines = [...byCrop.entries()].map(([c, t]) => `• ${c}: ${t.kg.toLocaleString()} kg, ${t.min === t.max ? `Rs. ${t.min}/kg` : `Rs. ${t.min}–${t.max}/kg`}, ${t.n} listing(s) — ${[...t.cities].join(", ")}, freshness up to ${t.fresh}%`);
@@ -1594,9 +1608,12 @@ export async function POST(req) {
   // pricePerKg, mehngi = sab se zyada pricePerKg, best = sab se
   // zyada freshness, phir sab se zyada quantity.
   {
-    const cheapestIntent = /(cheapest|sasta|sasti|saste|kam price|price kam|sab se kam|lowest price|سستا|سستی|کم قیمت)/.test(qFlat);
+    const priceTalk = /(price|qeemat|qimat|rate|daam|قیمت)/.test(qFlat);
+    const cheapestIntent = /(cheapest|sasta|sasti|saste|kam price|price kam|sab se kam|lowest price|سستا|سستی|کم قیمت)/.test(qFlat)
+      || (priceTalk && /\b(kam|kam hai|sasti|sasta)\b/.test(qFlat));
     const expensiveIntent = /(expensive|mehnga|mehngi|mehnge|zyada price|price zyada|highest price|sab se mehnga|مہنگا|مہنگی)/.test(qFlat)
-      || (/(sab se zyada|sab se ziada)/.test(qFlat) && !/(fresh|taaza|taza)/.test(qFlat));
+      || (/(sab se zyada|sab se ziada)/.test(qFlat) && !/(fresh|taaza|taza)/.test(qFlat))
+      || (priceTalk && /\b(zyada|ziada|mehngi|mehnga)\b/.test(qFlat));
     const bestIntent = /(best|behtareen|sab se achi|sab se achhi|sab se acha|sab se achha|achi fasal|achhi fasal|بہترین|اچھی فصل)/.test(qFlat);
     if (!knowledgeAsk && (cheapestIntent || expensiveIntent || bestIntent)) {
       if (!listings.length) return done(lang === "roman" || lang === "ur"
@@ -1609,6 +1626,16 @@ export async function POST(req) {
           : lang === "roman"
             ? `Freshness aur quantity ke hisaab se is waqt sab se achi fasal ye hai:\n${best.map(listingLine).join("\n")}`
             : `By freshness and quantity, the best crop right now is:\n${best.map(listingLine).join("\n")}`);
+      }
+      if (expensiveIntent && cheapestIntent) {
+        const sorted = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg);
+        const low = sorted[0];
+        const high = sorted[sorted.length - 1];
+        return done(lang === "ur"
+          ? `سب سے کم قیمت: ${low.crop} — Rs. ${low.pricePerKg}/kg (${low.city})۔\nسب سے زیادہ قیمت: ${high.crop} — Rs. ${high.pricePerKg}/kg (${high.city})۔`
+          : lang === "roman"
+            ? `Sab se kam price: ${low.crop} — Rs. ${low.pricePerKg}/kg (${low.city}, ${low.quantityKg.toLocaleString()} kg, freshness ${low.freshness}%).\nSab se zyada price: ${high.crop} — Rs. ${high.pricePerKg}/kg (${high.city}, ${high.quantityKg.toLocaleString()} kg, freshness ${high.freshness}%).`
+            : `Lowest price: ${low.crop} — Rs. ${low.pricePerKg}/kg (${low.city}).\nHighest price: ${high.crop} — Rs. ${high.pricePerKg}/kg (${high.city}).`);
       }
       if (expensiveIntent && !cheapestIntent) {
         const top = [...listings].sort((a, b) => b.pricePerKg - a.pricePerKg).slice(0, 3);

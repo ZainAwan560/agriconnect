@@ -18,6 +18,10 @@ const OrderSchema = new mongoose.Schema(
     pickupName: { type: String, default: "" },
     pickupAddress: { type: String, default: "" },
     deliveryAddress: { type: String, default: "" },
+    deliveryName: { type: String, default: "" },
+    deliveryCity: { type: String, default: "" },
+    deliveryPhone: { type: String, default: "" },
+    loader: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     status: {
       type: String,
       enum: ["confirmed", "delivered", "completed", "cancelled"],

@@ -17,7 +17,7 @@ void User;
 export async function GET(req) {
   await connectDB();
   const { searchParams } = new URL(req.url);
-  const filter = { status: "active" };
+  const filter = { status: { $in: ["active", "stored"] } };
   const category = searchParams.get("category");
   if (category && category !== "All") filter.category = category;
   if (searchParams.get("urgent") === "1") filter.urgent = true;
