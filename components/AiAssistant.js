@@ -84,13 +84,16 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (vws.length > 0 && vws.length <= 3 && vws.every((w) => vagueWords.has(w))) {
       return "Hmm, main yahin hoon — pichli baat par aur bataoon ya koi nayi baat hai zehen mein?";
     }
-    if (/^(assalam|salam|salaam|hello|hi|hey|aoa)\b/.test(t)) {
-      return "Walaikum Salam! Main AgriConnect ka AI Assistant hoon — batayein, aaj kis cheez mein madad karoon?";
+    if (/^(assalam|salam|salaam|aoa)\b/.test(t)) {
+      return "Walaikum Salam! Main aap ki kya madad kar sakta hoon?";
+    }
+    if (/^(hello|hi|hey)\b/.test(t)) {
+      return "Hello! How can I help you?";
     }
     if (/^etc\.?$/.test(t) || t === "وغیرہ") {
       return '"etc" matlab "aur isi tarah ki baqi cheezein" — aap kin cheezon ki taraf ishara kar rahe hain: faslein, rates, loaders, ya warehouses?';
     }
-    if (/(aap kaun|tum kaun|who are you|aap ka naam|tumhara naam)/.test(t)) {
+    if (/(aap kaun|tum kaun|who are you|what are you|aap ka naam|tumhara naam)/.test(t) || /^(ap|aap|tum) (kia|kya|kaun|kon)( h| hai| hain| ho)?[?!.]*$/.test(t)) {
       return "Main AgriConnect ka AI Assistant hoon. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein.";
     }
     if (/(capital of pakistan|pakistan (ka|ki) capital|pakistan ka darul)/.test(t)) {
@@ -135,10 +138,10 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (/(how are you|kya haal|kaise ho|کیسے ہو)/.test(t)) {
       return "Main bilkul theek hoon, shukria! Aap batayein, main aap ki kya madad karoon?";
     }
-    // Aakhri fallback: user ke apne alfaz par makhsoos wazahat —
-    // generic deflection template bilkul banned hai.
-    const said = q.trim().split(/\s+/).slice(0, 6).join(" ");
-    return `Aap ne "${said}" kaha — is mein aap ko kis cheez ki tafseel chahiye: price, tareeqa, ya koi aur baat? Server se live jawab is lamhe nahi aa saka, is liye main andazay se number nahi doon ga.`;
+    // Aakhri fallback: na echo-deflection ("Aap ne X kaha — kis
+    // cheez ki tafseel chahiye"), na generic template — imaandar,
+    // fitri jawab.
+    return "Samajh gaya, aap ki baat sun li hai. Is lamhe server se live jawab nahi aa saka, is liye main andazay se number nahi doon ga — AgriConnect ki kisi fasal, price, order, loader ya warehouse ke baare mein poochna ho to bol dein, main jawab doon ga.";
   }
 
   function newConversation() {

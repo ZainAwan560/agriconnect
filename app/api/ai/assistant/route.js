@@ -47,7 +47,7 @@ const ROMAN_URDU_WORDS = new Set([
   "batao", "bataein", "bataiye", "kitna", "kitne", "kitni", "kya", "chahiye", "wala", "wali", "karo",
   "karna", "nahi", "nahin", "ka", "ki", "ke", "fasal", "faslein", "gandum", "gehu", "gehun", "chawal",
   "tamatar", "aloo", "pyaz", "makai", "kahan", "kab", "kyun", "kiun", "milega", "mil", "salaam", "salam",
-  "assalam", "alaikum", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise", "haal", "hal", "theek",
+  "assalam", "assalamualaikum", "alaikum", "aoa", "walaikum", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise", "haal", "hal", "theek",
   "acha", "achha", "kuch", "sakta", "sakti", "hoga", "hogi", "rahe", "raha", "rahi", "liye", "bhi", "aur",
   "se", "par", "ko", "ne", "ye", "yeh", "wo", "woh", "bare", "baare", "bech", "bechna", "kharid", "khareed",
   "khareedna", "boliye", "bol", "sawal", "apse", "aapko", "mujh", "ham", "hum", "kabhi", "abhi", "bhai",
@@ -74,7 +74,7 @@ const ROMAN_STRONG_WORDS = new Set([
   "batao", "bataein", "bataiye", "kitna", "kitne", "kitni", "kya", "chahiye",
   "fasal", "faslein", "gandum", "gehu", "gehun", "chawal", "tamatar", "aloo",
   "pyaz", "makai", "kahan", "kab", "kyun", "kiun", "milega", "salaam", "salam",
-  "assalam", "alaikum", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise",
+  "assalam", "assalamualaikum", "alaikum", "aoa", "walaikum", "ap", "kia", "allah", "hafiz", "shukria", "shukriya", "kaisa", "kaise",
   "haal", "theek", "acha", "achha", "kuch", "sakta", "sakti", "hoga", "hogi",
   "liye", "bare", "baare", "bechna", "khareedna", "sawal", "apse", "aapko",
   "kabhi", "abhi", "zaroor", "bilkul", "samajh", "samjhao", "samjhayen",
@@ -131,6 +131,9 @@ function detectLang(text) {
 const TEMPLATE_REPLY_PATTERNS = [
   /samajh nahi (aaya|aayi|aya)/i,
   /pakki maloomat maujood nahi/i,
+  /which part shall i go into/i,
+  /kis cheez ki tafseel chahiye/i,
+  /you said "[^"]*" — which part/i,
   /andazay se (jawab|kuch) nahi/i,
   /aap mujh se ye pooch sakte hain/i,
   /message parh kar usi ka jawab/i,
@@ -252,6 +255,9 @@ const MISSPELLING_MAP = {
   asaan: "asan", lagtii: "lagti", chahye: "chahiye", chaye: "chahiye",
   hy: "hai", h: "hai", hn: "hain", nhi: "nahi", nai: "nahi",
   yr: "yaar", scenee: "scene", projct: "project", proect: "project",
+  ap: "aap", kia: "kya",
+  asslamualaikum: "assalamualaikum", assalamualikum: "assalamualaikum",
+  asalamoalaikum: "assalamualaikum", salamualaikum: "assalamualaikum",
 };
 
 /** Poore message par misspelling map lagata hai (word by word). */
@@ -454,10 +460,14 @@ const GREETING_FILLER = new Set([
   "ورحمتہ", "ورحمة", "اللہ", "اللّه", "وبرکاتہ", "وبركاتہ", "رحمتہ", "رحمة", "برکاتہ", "بركاتہ", "ورحمۃ",
 ]);
 
+const SALAAM_WORDS = new Set([
+  "assalam", "assalamualaikum", "assalamu", "alaikum", "alaikom", "salam", "salaam", "aoa", "adaab", "السلام", "سلام",
+]);
+
 function isGreetingOnly(raw) {
   const ws = words(raw);
   if (ws.length === 0 || ws.length > 8) return false;
-  const has = ws.some((w) => ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "aoa", "hello", "hi", "hey", "adaab", "السلام", "سلام"].includes(w));
+  const has = ws.some((w) => SALAAM_WORDS.has(w) || ["hello", "hi", "hey"].includes(w));
   return has && ws.every((w) => GREETING_FILLER.has(w));
 }
 
@@ -466,16 +476,35 @@ function isGreetingOnly(raw) {
 // mein "Hi!" hoga (user ki exact zuban).
 function greetingReply(raw, lang, name) {
   const ws = words(raw);
-  const salaam = ws.some((w) => ["assalam", "assalamualaikum", "assalamu", "alaikum", "alaikom", "salam", "salaam", "aoa", "adaab", "السلام", "سلام"].includes(w));
+  const salaam = ws.some((w) => SALAAM_WORDS.has(w));
   if (!salaam) {
     if (ws.includes("morning")) return `Good morning, ${name}! How can I help you?`;
     if (ws.includes("afternoon")) return `Good afternoon, ${name}! How can I help you?`;
     if (ws.includes("evening")) return `Good evening, ${name}! How can I help you?`;
+    if (ws.includes("hello")) return `Hello, ${name}! How can I help you?`;
+    if (ws.includes("hey")) return `Hey, ${name}! How can I help you?`;
     return `Hi, ${name}! How can I help you?`;
   }
   if (lang === "ur") return "وعلیکم السلام! میں آپ کی کیا مدد کر سکتا ہوں؟";
   if (lang === "roman") return `Walaikum Salam, ${name}! Main aap ki kya madad kar sakta hoon?`;
   return `Walaikum Salam, ${name}! How can I help you?`;
+}
+
+// Assistant ki pehchan: "aap kaun hain", "who are you" — aur tooti
+// hui shakal "ap kia h" bhi, jo misspelling map ke baad "aap kya
+// hai" ban jati hai. Pehle ye pattern sirf "aap kaun" dhoondta tha,
+// is liye "ap kia h" aakhri template ("kia ke baare mein pakki
+// maloomat nahi") mein gir jata tha jab Gemini quota par fail hota.
+function isAssistantIdentityQuestion(qFlat) {
+  const q = String(qFlat || "").trim().replace(/[?؟!.]+$/, "").trim();
+  return /(aap kaun|tum kaun|tum kon|aap kon|who are you|what are you|who r u|tumhara naam|aap ka naam|your name|آپ کون|تم کون|آپ کیا ہیں|تم کیا ہو)/.test(q)
+    || /^(aap|tum|tu) (kaun|kon|kya)( hain| hai| ho| hun| hoon)?( bhai| sir| janab)?$/.test(q);
+}
+
+function assistantIdentityReply(lang, name) {
+  if (lang === "ur") return `میں AgriConnect کا AI Assistant ہوں، ${name}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`;
+  if (lang === "roman") return `Main AgriConnect ka AI Assistant hoon, ${name}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, aaj kis cheez mein madad karoon?`;
+  return `I am the AgriConnect AI Assistant, ${name}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`;
 }
 
 function isThanksOnly(raw) {
@@ -1459,7 +1488,7 @@ function buildSystemPrompt({ lang, contextText }) {
     "",
     "UNDERSTANDING THE USER (most important): The user often writes Roman Urdu slang, broken or half-finished sentences, typos, missing letters, mixed Urdu-English in one line, short fragments (\"yr scene kya hai\", \"bid kese lagti hai\", \"500 kg gehu ke kitne paisay\", \"ye project asal mein hai kya asaan words mein\"), and voice-typing / transcription errors where words come out wrong (for example \"conservation\" meaning conversation/chat, \"kese\" meaning kaise, \"gehu\" meaning wheat/gandum, \"paisay\" meaning money, Hindi/Urdu words transcribed in odd spellings). ALWAYS infer the intended meaning from the words, the conversation history and common sense, the way a smart human friend would. NEVER say \"samajh nahi aaya\", \"I don't understand\", or ask the user to repeat/rephrase something that a reasonable person could understand. Only if a message is genuinely ambiguous even after using history, give your best understanding first and then ask one short clarifying question. Short fragments are normal chat: \"aur dusri wali?\", \"uski price?\", \"phir?\" continue the previous topic from history.",
     "",
-    "BANNED DEFLECTION (never, in any language): Do NOT reply with generic deflections like \"Sure, what would you like to know? Write your question and I will answer it\", \"Ji boliye, kya poochna hai? Sawal likh kar bhejein, main jawab dunga\", \"please write/rewrite your question\", or any variant asking the user to write, rewrite, repeat or rephrase their message. If a word is unclear, infer it from the fragment, typos and history and ANSWER. Only if the topic itself is genuinely ambiguous, ask ONE specific clarifying question about that topic (for example \"kis fasal ki price pooch rahe hain — wheat ya rice?\"), never a generic \"what do you want to ask?\".",
+    "BANNED DEFLECTION (never, in any language): Do NOT reply with generic deflections like \"Sure, what would you like to know? Write your question and I will answer it\", \"Ji boliye, kya poochna hai? Sawal likh kar bhejein, main jawab dunga\", \"please write/rewrite your question\", echo-deflections like \"You said X — which part shall I go into: the price, how it works, or something else?\" or \"X ke baare mein pakki maloomat maujood nahi\", or any variant asking the user to write, rewrite, repeat or rephrase their message. If a word is unclear, infer it from the fragment, typos and history and ANSWER. Only if the topic itself is genuinely ambiguous, ask ONE specific clarifying question about that topic (for example \"kis fasal ki price pooch rahe hain — wheat ya rice?\"), never a generic \"what do you want to ask?\".",
     "",
     `LANGUAGE: Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. Mirror the user's own language exactly: Roman Urdu in, Roman Urdu out (natural spoken Roman Urdu, mixing common English words like project/bid/price the way the user does); English in, English out; Urdu script in, Urdu script out. If the user asked to switch language (\"ab english mein baat karo\", \"urdu mein bolo\", \"roman mein bolo\"), confirm briefly in the NEW language and stay in it for this and following replies until they switch again. Never answer a Roman Urdu message in English or an English message in Roman Urdu.`,
     "",
@@ -1473,7 +1502,7 @@ function buildSystemPrompt({ lang, contextText }) {
     "",
     "PRICE ACCURACY RULE: A crop with ONE listing (or several listings all at the SAME price) has ONE exact price — state it exactly, for example \"Wheat Rs. 34/kg\". NEVER turn a single price into a range (never \"Rs. 34-38/kg\" when the only Wheat listing is Rs. 34/kg), and never blend a listing price and a mandi rate into one range. A price range is allowed ONLY when multiple live listings of the same crop truly have different prices, and then say the listings differ. A listing price is NOT a mandi rate: state a mandi rate ONLY from the 'Mandi board rates' line in the live data and label its source (\"mandi board rate\"); if that line has no rate for the crop/city asked, say plainly that no mandi rate for it is on the live mandi board right now instead of guessing or substituting the listing price. If the mandi board rate is the same in every city, say so plainly.",
     "",
-    "GREETINGS: A salaam by itself gets Walaikum Salam and a friendly \"kya madad karoon?\"; salaam plus a question gets Walaikum Salam plus the full answer. Hi/hello gets a natural hi/hello back in the same language.",
+    "GREETINGS AND IDENTITY: A salaam by itself (\"assalamualaikum\", \"Assalam o Alaikum\", \"aoa\") gets Walaikum Salam and a friendly \"kya madad karoon?\" in Roman Urdu — never an English echo like \"You said assalamualaikum — which part shall I go into\". Salaam plus a question gets Walaikum Salam plus the full answer. Hi/hello gets a natural hi/hello back in the same language. \"ap kia h\" / \"aap kya hain\" / \"aap kaun hain\" / \"who are you\" is asking who YOU are: answer that you are AgriConnect's AI Assistant and what you can do — never treat \"kia\" as an unknown topic.",
     "",
     "LIVE DATA (concise, from AgriConnect database right now — use only if relevant):",
     String(contextText || "(live data unavailable at this moment)").slice(0, 6000),
@@ -1483,7 +1512,7 @@ function buildSystemPrompt({ lang, contextText }) {
 // Gemini/OpenAI bhi agar banned deflection de de to wo jawab user ko
 // nahi jata: caller ek dobara koshish karta hai, phir bhi wahi aaye
 // to local specific fallback (jo khud bhi ye template nahi deta).
-const BANNED_DEFLECTION = /(what would you like to know|write your question|please (write|rewrite|repeat|rephrase)|ji,? boliye|kya poochna hai|sawal likh (dein|kar)|apna sawal likh|likh kar bhejein,? main (usi ka )?jawab)/i;
+const BANNED_DEFLECTION = /(what would you like to know|write your question|please (write|rewrite|repeat|rephrase)|ji,? boliye|kya poochna hai|sawal likh (dein|kar)|apna sawal likh|likh kar bhejein,? main (usi ka )?jawab|which part shall i go into|kis cheez ki tafseel chahiye|pakki maloomat maujood nahi)/i;
 function cleanAiReply(reply) {
   // Koi banned-phrase rejection NAHI: pehle ek acha Gemini jawab bhi
   // sirf is liye discard ho jata tha ke us mein koi mamnoo jumla aa
@@ -1522,32 +1551,63 @@ function geminiContents(history, message) {
 
 // Google Gemini — generateContent API. Key x-goog-api-key header
 // mein jati hai (URL query mein nahi, taake logs mein na aaye).
-// Model: GEMINI_MODEL env ho to wo, warna gemini-flash-latest.
-// Agar configured model 404 de (purana/retired model, jaise
-// gemini-2.0-flash naye key par) to ek dafa gemini-flash-latest
-// se dobara koshish hoti hai — warna user ko pata hi nahi chalta
-// ke jawab Gemini se aa hi nahi raha. Har nakami status ke saath
-// log hoti hai (key kabhi nahi).
+// Model chain: GEMINI_MODEL env ho to wo pehle, warna
+// gemini-flash-latest, phir halke free-tier models — har ek sirf
+// ek dafa (neeche askGemini dekho). Har attempt status + model
+// ke saath log hota hai (key kabhi nahi).
+// Free-tier quota (429) ya overload (503) par AYNI model ko dobara
+// try karna quota aur kharab karta hai — Vercel logs mein yehi ho
+// raha tha: gemini-flash-latest 429/503 deta, code usi ko phir
+// try karta, phir chup-chaap local template jawab ban jata
+// ("assalamualaikum" par English echo, "ap kia h" par "pakki
+// maloomat nahi"). Ab CHAIN hai: har model sirf EK dafa, 429/503/
+// 5xx/404/khaali jawab par agla free-tier model, chhota backoff,
+// kul budget wahi 24s. Har attempt provider/status/model ke saath
+// log hota hai (key kabhi nahi).
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-flash-lite-latest",
+  "gemini-2.0-flash-lite",
+  "gemini-2.0-flash",
+];
+
 async function askGemini({ message, history, lang, contextText }) {
   const apiKey = geminiApiKey();
   if (!apiKey) return null;
   const configured = String(process.env.GEMINI_MODEL || "").trim();
-  const models = [...new Set([configured || DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL])];
+  const models = [...new Set([
+    configured || DEFAULT_GEMINI_MODEL,
+    DEFAULT_GEMINI_MODEL,
+    ...GEMINI_FALLBACK_MODELS,
+  ])];
   const contents = geminiContents(history, message);
   const systemInstruction = { parts: [{ text: buildSystemPrompt({ lang, contextText }) }] };
   // Vercel function ki had 30s hai (vercel.json) aur live context
-  // load bhi waqt leta hai — Gemini ko kul 20s ka budget milta hai
-  // taake nakami par local fallback bhi waqt par jawab de sake.
+  // load bhi waqt leta hai — Gemini chain ko kul 24s ka budget
+  // milta hai taake saari nakami par local fallback bhi waqt par
+  // jawab de sake.
   const deadline = Date.now() + 24000;
-  let transientRetried = false;
-  for (const model of models) {
+  for (let attempt = 0; attempt < models.length; attempt++) {
+    const model = models[attempt];
     const remaining = deadline - Date.now();
     if (remaining < 3000) {
-      logAi("gemini", "timeout_budget", `model=${model}`);
+      logAi("gemini", "timeout_budget", `model=${model} attempt=${attempt + 1}`);
       return null;
     }
+    // Ek attempt poora budget na kha jaye: jab tak peeche aur
+    // models baqi hain, ek attempt ki had 14s hai — hang ho to
+    // agla (halka) model baqi budget mein jawab de sakta hai.
+    // Aakhri model ko poora baqi budget milta hai.
+    const attemptBudget = attempt < models.length - 1 ? Math.min(remaining, 14000) : remaining;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), remaining);
+    const timer = setTimeout(() => controller.abort(), attemptBudget);
+    // Agle model se pehle chhota backoff (sirf 429/503/5xx/network
+    // par) — quota ko saans milti hai, user ko der nahi hoti.
+    const backoff = async () => {
+      const wait = Math.min(400 * (attempt + 1), 1200);
+      if (deadline - Date.now() > wait + 3000) {
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    };
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -1567,19 +1627,15 @@ async function askGemini({ message, history, lang, contextText }) {
         }
       );
       if (!res.ok) {
-        logAi("gemini", `http_${res.status}`, `model=${model}`);
-        // Sirf model-na-milne (404) par dusra model try hota hai;
-        // quota/key/network ki nakami par dobara koshish bekaar hai.
-        if (res.status === 404 && model !== DEFAULT_GEMINI_MODEL) continue;
-        // Transient nakami (429 quota-burst / 5xx) par EK dobara
-        // koshish: pehle yahi nakami chup-chaap local template ban
-        // jati thi aur user ko lagta tha Gemini samajh hi nahi raha.
-        if ([429, 500, 502, 503].includes(res.status) && !transientRetried && deadline - Date.now() > 8000) {
-          transientRetried = true;
-          await new Promise((r) => setTimeout(r, 700));
-          models.push(model);
+        logAi("gemini", `http_${res.status}`, `model=${model} attempt=${attempt + 1}`);
+        // 429 quota / 503 overload / 5xx / 404 model-na-mila:
+        // AYNI model dobara NAHI — seedha chain ka agla model.
+        if ([429, 500, 502, 503, 404].includes(res.status)) {
+          if (res.status !== 404) await backoff();
           continue;
         }
+        // 400/401/403 jaisi nakami request/key ki hai — dusra
+        // model bhi wahi dega, is liye yahin ruk jao.
         return null;
       }
       const data = await res.json().catch(() => null);
@@ -1596,28 +1652,18 @@ async function askGemini({ message, history, lang, contextText }) {
       if (!text.trim() && typeof data?.text === "string") text = data.text;
       const reply = cleanAiReply(text);
       if (reply) {
-        logAi("gemini", "ok", `model=${model}`);
+        logAi("gemini", "ok", `model=${model} attempt=${attempt + 1}`);
         return reply;
       }
-      const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || "empty";
-      logAi("gemini", `empty_${String(reason).toLowerCase()}`, `model=${model}`);
-      // Khaali jawab (thinking tokens khatam / MAX_TOKENS) bhi ek
-      // dobara koshish pata hai — warna wahi purana template aata tha.
-      if (!transientRetried && deadline - Date.now() > 8000) {
-        transientRetried = true;
-        models.push(model);
-        continue;
-      }
-      return null;
+      const reason = text.trim() ? "banned_deflection" : data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || "empty";
+      logAi("gemini", `empty_${String(reason).toLowerCase()}`, `model=${model} attempt=${attempt + 1}`);
+      // Khaali / banned-template jawab par bhi agla model — wahi
+      // model dobara nahi.
+      continue;
     } catch (err) {
-      logAi("gemini", err?.name === "AbortError" ? "timeout" : "network_error", `model=${model}`);
-      if (err?.name !== "AbortError" && !transientRetried && deadline - Date.now() > 8000) {
-        transientRetried = true;
-        await new Promise((r) => setTimeout(r, 700));
-        models.push(model);
-        continue;
-      }
-      return null;
+      logAi("gemini", err?.name === "AbortError" ? "timeout" : "network_error", `model=${model} attempt=${attempt + 1}`);
+      await backoff();
+      continue;
     } finally {
       clearTimeout(timer);
     }
@@ -1930,7 +1976,7 @@ export async function POST(req) {
     lang = detectLang(normalized);
   }
 
-  const startsWithGreeting = ["assalam", "assalamualaikum", "alaikum", "salam", "salaam", "السلام"].includes(words(message)[0] || "");
+  const startsWithGreeting = SALAAM_WORDS.has(words(applyMisspellings(message))[0] || "");
   const done = (reply) => {
     const res = NextResponse.json({
       reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
@@ -2035,12 +2081,8 @@ export async function POST(req) {
       ? "Aap abhi login nahi hain, is liye main aap ka naam ya account nahi dekh sakta. Login kar lein — phir yehi sawal poochein, main aap ke account se bata doon ga."
       : "You are not logged in right now, so I cannot see your name or account. Log in first, then ask this again and I will answer from your account.");
   }
-  if (/(aap kaun|tum kaun|tum kon|aap kon|who are you|tumhara naam|aap ka naam|your name|آپ کون|تم کون)/.test(qFlat)) {
-    return done(lang === "ur"
-      ? `میں AgriConnect کا AI Assistant ہوں، ${sessionName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
-      : lang === "roman"
-        ? `Main AgriConnect ka AI Assistant hoon, ${sessionName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, aaj kis cheez mein madad karoon?`
-        : `I am the AgriConnect AI Assistant, ${sessionName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
+  if (isAssistantIdentityQuestion(qFlat)) {
+    return done(assistantIdentityReply(lang, sessionName));
   }
   if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
@@ -2336,12 +2378,8 @@ export async function POST(req) {
       : "You are not logged in right now, so I cannot see your name or account. Log in first, then ask this again and I will answer from your account.");
   }
   // 4) "aap kaun hain?" — assistant ki pehchan.
-  if (/(aap kaun|tum kaun|tum kon|aap kon|who are you|tumhara naam|aap ka naam|your name|آپ کون|تم کون)/.test(qFlat)) {
-    return done(lang === "ur"
-      ? `میں AgriConnect کا AI Assistant ہوں، ${myName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
-      : lang === "roman"
-        ? `Main AgriConnect ka AI Assistant hoon, ${myName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, aaj kis cheez mein madad karoon?`
-        : `I am the AgriConnect AI Assistant, ${myName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
+  if (isAssistantIdentityQuestion(qFlat)) {
+    return done(assistantIdentityReply(lang, myName));
   }
   // 5) Allah Hafiz / bye.
   if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
@@ -3121,24 +3159,33 @@ export async function POST(req) {
   const latinWs = ws.filter((w) => /^[a-z]+$/.test(w));
   const gibberish = latinWs.length >= 2 && latinWs.every((w) => !COMMON_WORDS.has(w) && !ROMAN_URDU_WORDS.has(w) && !FUZZY_STOP.has(w));
   const looksLikeQuestion = message.includes("?") || /^(kya|kitn|kahan|kab|kyun|kiun|kaise|kaun|kon|what|why|when|where|which|who|how|is|are|do|does|can|could|would|should|batao|bata)\b/i.test(message.trim());
-  if (gibberish || looksLikeQuestion) {
-    // Na-maloom topic: imaandar, topic-specific jawab — andaza nahi,
-    // fasal ka lecture nahi, deflection template nahi.
-    const topicWords = ws.filter((w) => w.length > 2 && !COMMON_WORDS.has(w)).slice(0, 4).join(" ");
+  // BANNED templates yahan se khatam hain: na echo-deflection
+  // ("You said X — which part shall I go into…"), na "X ke baare
+  // mein pakki maloomat maujood nahi" — ye dono samajh aane wali
+  // baat ("assalamualaikum", "ap kia h") par bhi chal jate thay
+  // jab Gemini quota (429/503) par fail hota tha. Ab: asal
+  // gibberish par tameez se wazahat, samajh aane wale sawal par
+  // imaandar jawab ke is lamhe tafseel nahi de pa raha + live
+  // data wali cheezon ki dawat, aur aam baat par fitri tasdeeq.
+  if (gibberish) {
     return done(lang === "ur"
-      ? `${topicWords ? `"${topicWords}" ` : ""}کے بارے میں میرے پاس اس وقت پکی معلومات موجود نہیں ہیں، اس لیے میں اندازے سے جواب نہیں دوں گا۔ البتہ AgriConnect کی فصلوں، قیمتوں، mandi rates، warehouse، loader، اپنے order یا اس project کے بارے میں جو پوچھیں گے، live data سے فوراً جواب دوں گا۔`
+      ? "یہ الفاظ مجھے واضح نہیں ہوئے — آپ کس بارے میں بات کر رہے ہیں؟ تھوڑا سا اور بتا دیں، میں اسی پر جواب دوں گا۔"
       : lang === "roman"
-        ? `${topicWords ? `"${topicWords}" ` : ""}ke baare mein mere paas is waqt pakki maloomat maujood nahi hain, is liye main andazay se jawab nahi doon ga. Albata AgriConnect ki faslon, prices, mandi rates, warehouse, loader, apne order ya is project ke baare mein jo poochein ge, live data se foran jawab doon ga.`
-        : `I do not have reliable information about ${topicWords ? `"${topicWords}" ` : "that "}right now, so I will not guess an answer. But anything about AgriConnect's crops, prices, mandi rates, warehouses, loaders, your orders or this project, I will answer right away from the live data.`);
+        ? "Ye alfaz mujhe wazeh nahi hue — aap kis baare mein baat kar rahe hain? Thora sa aur bata dein, main usi par jawab doon ga."
+        : "Those words did not come through clearly to me — what are you talking about? Tell me a little more and I will answer on that.");
   }
-  // Aakhri fallback bhi banned template NAHI hai: user ke apne alfaz
-  // quote karke usi topic par makhsoos wazahat maangi jati hai.
-  const saidWords = ws.slice(0, 6).join(" ");
+  if (looksLikeQuestion) {
+    return done(lang === "ur"
+      ? "اس سوال کی تفصیل میں اس لمحے نہیں دے پا رہا، اور اندازے سے غلط بات بھی نہیں کہنا چاہتا۔ AgriConnect کی فصلوں، قیمتوں، mandi rates، warehouse، loader، اپنے order یا اس project کے بارے میں پوچھیں تو live data سے فوراً جواب دوں گا — یا یہی سوال تھوڑا اور واضح کر دیں، میں پھر کوشش کرتا ہوں۔"
+      : lang === "roman"
+        ? "Is sawal ki tafseel main is lamhe nahi de pa raha, aur andazay se ghalat baat bhi nahi kehna chahta. AgriConnect ki faslon, prices, mandi rates, warehouse, loader, apne order ya is project ke baare mein poochein to live data se foran jawab doon ga — ya yehi sawal thora aur wazeh kar dein, main phir koshish karta hoon."
+        : "I cannot give you the detail on that question at this moment, and I do not want to guess and mislead you. Ask me about AgriConnect's crops, prices, mandi rates, warehouses, loaders, your orders or this project and I will answer right away from the live data — or put this question a little differently and I will try again.");
+  }
   return done(lang === "ur"
-    ? `آپ نے "${saidWords}" کہا — اس میں آپ کو کس چیز کی تفصیل چاہیے: قیمت، طریقہ، یا کوئی اور بات؟`
+    ? "سمجھ گیا، آپ کی بات سن لی ہے۔ اس پر میں ابھی تفصیل سے جواب نہیں دے پا رہا — لیکن AgriConnect کی کسی فصل، قیمت، order، loader یا warehouse کے بارے میں کچھ پوچھنا ہو تو بول دیں، live data سے جواب دوں گا۔"
     : lang === "roman"
-      ? `Aap ne "${saidWords}" kaha — is mein aap ko kis cheez ki tafseel chahiye: price, tareeqa, ya koi aur baat?`
-      : `You said "${saidWords}" — which part shall I go into: the price, how it works, or something else?`);
+      ? "Samajh gaya, aap ki baat sun li hai. Is par main abhi tafseel se jawab nahi de pa raha — lekin AgriConnect ki kisi fasal, price, order, loader ya warehouse ke baare mein kuch poochna ho to bol dein, live data se jawab doon ga."
+      : "Got it, I hear you. I cannot go into detail on that just now — but if you want to ask about a crop, a price, an order, a loader or a warehouse on AgriConnect, just say so and I will answer from the live data.");
   } catch {
     // Live-data wale hisse mein koi bhi exception aaye — jawab phir bhi
     // JSON mein, ISI message ke baare mein aata hai. Kabhi 500 nahi,
