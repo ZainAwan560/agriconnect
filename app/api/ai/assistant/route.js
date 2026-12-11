@@ -20,11 +20,13 @@ import Bid from "@/models/Bid";
 //    price, freshness, kahan hai (sheher / farmer / warehouse), aur
 //    khareedne ka tareeqa
 //  - Mandi / weather / warehouse / loader / order / bid sawal → live data
-//  - Aam sawal (duniya, maths, joke, koi bhi ek sentence) → USI ka jawab:
-//    pehle deterministic aam jawab (maths, mashhoor aam sawal), phir agar
-//    koi external AI API NAHI — har jawab local hai ya live Atlas data
-//    karke USI ke baare mein ek wazeh sawal — kabhi bhi apni marzi ka
-//    stock message nahi.
+//  - Aam sawal / casual / random baat (duniya, maths, joke, koi bhi
+//    ek sentence) → USI ka jawab, fitri andaaz mein.
+// ROUTING: GEMINI_API_KEY (ya OPENAI_API_KEY) configured ho to HAR
+// message sab se pehle Gemini/OpenAI ko jata hai — live Atlas
+// context, history aur exact-language rule ke saath. Neeche wali
+// saari local logic sirf FALLBACK hai: koi key na ho ya API fail
+// ho jaye to wahi jawab deti hai, kabhi khaamoshi nahi.
 // Matching hamesha WORD BOUNDARY par hoti hai: "price" ke andar "rice"
 // nahi dhoondha jata, aur "this"/"chahiye" ke andar "hi" salaam nahi banta.
 
@@ -1317,12 +1319,38 @@ function localKnowledgeReply(qFlat, message, lang, session) {
 // ---------- Gemini / OpenAI (server-side only) ----------
 // GEMINI_API_KEY (ya GOOGLE_GEMINI_API_KEY) aur OPENAI_API_KEY sirf
 // server par process.env se parhi jati hain — kabhi client ko nahi
-// bheji jatin, kabhi code mein hardcode nahi. Priority: Gemini key
-// ho to Gemini, warna OpenAI key ho to OpenAI, warna built-in
-// local assistant. Koi bhi API fail ho jaye (key ghalat, quota,
-// network, timeout) to jawab local assistant se aata hai — bot
-// kabhi marta nahi, kabhi khaamosh nahi hota.
+// bheji jatin, kabhi code mein hardcode nahi.
+//
+// ROUTING (11 Dec 2026 fix — asal bug yehi tha): pehle local
+// intercepts (salaam, pehchan, maths, JavaScript/farming/computer
+// jaisi aam maloomat, how-to guides) aur structured live-data
+// sawal (sasti/mehngi, mandi, order, loader, "500 kg"…) Gemini se
+// PEHLE chal kar jawab de dete thay, is liye key lagne ke bawajood
+// zyada tar baat-cheet purane local templates se hoti thi aur
+// ChatGPT/Gemini jaisa jawab mehsoos hi nahi hota tha. Ab usool
+// saaf hai: AI key configured ho to HAR message — casual, random,
+// project, live-data, language-switch, sab — SAB SE PEHLE Gemini
+// (warna OpenAI) ko jata hai, live DB context + history +
+// exact-language rule ke saath. Local assistant sirf tab chalta
+// hai jab koi key na ho ya API fail ho jaye (key ghalat, quota,
+// network, timeout) — bot kabhi marta nahi, kabhi khaamosh nahi.
 const LANG_NAMES = { roman: "Roman Urdu (Urdu written in English letters, like \"aap kaise hain\")", en: "English", ur: "Urdu script (اردو)" };
+// Naye AI Studio keys ke liye default model wahi hai jo AI Studio
+// khud apne snippet mein dikhata hai (user ke screenshot mein
+// model="gemini-flash-latest"). Purana default "gemini-2.0-flash"
+// naye keys/projects par available na ho to har call 404 par
+// chup-chaap local fallback ban jati thi.
+const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+
+// Safe server log: sirf provider + status (+ model naam) — key,
+// message ya jawab KABHI log nahi hota. Vercel logs mein ye line
+// dekh kar foran pata chal jata hai ke jawab Gemini se aaya ya
+// local fallback se, aur fail hua to kis status par.
+function logAi(provider, status, detail = "") {
+  try {
+    console.log(`[ai-assistant] provider=${provider} status=${status}${detail ? ` ${detail}` : ""}`);
+  } catch { /* logging kabhi jawab nahi rok sakti */ }
+}
 
 function geminiApiKey() {
   return process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || "";
@@ -1340,8 +1368,10 @@ function buildSystemPrompt({ lang, contextText }) {
     "Project facts you must use correctly: Farmers list crops (quantity kg, price per kg, city, freshness %) in the Marketplace. Buyers Buy Now or place bids; many buyers can bid on one crop and the farmer chooses whom to sell to by accepting one bid. Urgent Sale is for spoiling crops, with an optional auto-accept price that turns a bid at/above it into an order automatically. Payment is escrow: buyer chooses JazzCash/Easypaisa/Bank Transfer/Card/Cash on Delivery, money stays HELD with AgriConnect until delivery is confirmed, then it is RELEASED to the farmer; if delivery fails it is refunded. Loaders set their own vehicle, capacity and rate per kg, accept delivery jobs/requests, pick up from the farm or the warehouse where the crop is stored, deliver to the buyer's address, report live location and delivery proof. Warehouse Managers add warehouses (city, capacity, storage rate per kg) and approve/reject farmers' booking requests; approved crops enter warehouse stock. Connected users (buyer/farmer/loader/warehouse) chat with each other in WhatsApp-style conversations. Admin manages users, warehouses, mandi rates, weather advisories and complaints, and is hidden from the public site. Registration: choose a role (Farmer/Buyer/Loader/Warehouse Manager), then log in with email and password to reach your portal. There is no commission deducted from the farmer's crop price; loader transport is separate at the loader's rate.",
     `Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. The user may write in Roman Urdu, English or Urdu script, with typos, synonyms and mixed language — understand the meaning, not just exact words. If the user asked to switch language, the whole reply stays in that language.`,
     "Answer exactly what was asked, helpfully and directly, like a knowledgeable assistant: project questions, farming, technology (JavaScript/React/Next.js/backend/MongoDB), Pakistan and general knowledge, calculations, comparisons, recommendations, casual chat — anything. Use the conversation history for follow-ups (\"uski price?\", \"aur dusri wali?\").",
-    "For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below. Never invent a price, quantity, rate, name or status that is not in it. If something is not in the live data, say honestly that it is not available/listed right now. For cheapest/most expensive/best, lead with the single crop asked and give the reason (price/freshness).",
-    "If the user greets with salaam, reply Walaikum Salam and ask how you can help. Never use deflection phrases like saying you merely noted/read the message; always answer directly. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing. Keep answers clear and not overly long; use short lists for steps.",
+    "Casual or random talk (mood, jokes, daily life, opinions, follow-ups, anything outside the project) gets a natural, warm, human reply to THAT message — do not drag the conversation back to crops or stock unless the user brings it up, and do not answer casual talk with a menu of things you can do.",
+    "For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below. Never invent a price, quantity, rate, name or status that is not in it. If something is not in the live data, say honestly that it is not available/listed right now. For cheapest/most expensive/best, lead with the single crop asked and give the reason (price/freshness). For quantity × price, show the arithmetic. A listing price is NOT a mandi rate — never present one as the other; if the mandi board shows the same rate in every city, say the board rate is the same in all cities instead of pretending they differ.",
+    "The current user's name, role and city are in the LIVE DATA: \"main kaun hoon? / who am I?\" is answered from that; if it says not logged in, say so honestly. \"Aap kaun hain? / who are you?\" — you are AgriConnect's AI Assistant.",
+    "If the user greets with salaam (and nothing else), reply only Walaikum Salam and ask how you can help. If the user asks to switch language, confirm briefly in the NEW language and answer the rest of the message in that language too. Never use deflection phrases like saying you merely noted/read the message; always answer directly. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing. Keep answers clear and not overly long; use short lists for steps.",
     "",
     "LIVE DATA (from AgriConnect database right now):",
     contextText || "(live data unavailable at this moment)",
@@ -1349,50 +1379,120 @@ function buildSystemPrompt({ lang, contextText }) {
 }
 
 function cleanAiReply(reply) {
+  // Koi banned-phrase rejection NAHI: pehle ek acha Gemini jawab bhi
+  // sirf is liye discard ho jata tha ke us mein koi mamnoo jumla aa
+  // gaya, aur user ko chup-chaap local template mil jata tha.
+  // Deflection rokna system prompt ka kaam hai, jawab phenkna nahi.
   const text = String(reply || "").trim();
   if (!text) return null;
-  if (new RegExp("note kar" + " liya|i read your" + " message", "i").test(text)) return null;
-  return text.slice(0, 4000);
+  return text.slice(0, 6000);
+}
+
+// Gemini multiturn contents ki shakal: pehla turn USER ka hona
+// chahiye aur roles alternate hone chahiyein (user, model, user…).
+// Client ki history hamesha assistant ke WELCOME message se shuru
+// hoti hai — purana code use seedha pehle "model" turn bana kar
+// bhej deta tha, jo Gemini reject kar sakta hai (400), aur wo
+// failure bhi chup-chaap local fallback ban jata tha. Ab: shuru ke
+// assistant turns gira do, lagataar ek hi role wale turns jor do,
+// phir maujooda message aakhri user turn hai.
+function geminiContents(history, message) {
+  const turns = [];
+  for (const m of history.slice(-10)) {
+    const role = m.role === "assistant" ? "model" : "user";
+    const text = String(m.content || "").trim();
+    if (!text) continue;
+    if (!turns.length && role === "model") continue;
+    const last = turns[turns.length - 1];
+    if (last && last.role === role) last.parts[0].text += `\n${text}`;
+    else turns.push({ role, parts: [{ text }] });
+  }
+  const last = turns[turns.length - 1];
+  if (last && last.role === "user") last.parts[0].text += `\n${message}`;
+  else turns.push({ role: "user", parts: [{ text: message }] });
+  return turns;
 }
 
 // Google Gemini — generateContent API. Key x-goog-api-key header
 // mein jati hai (URL query mein nahi, taake logs mein na aaye).
+// Model: GEMINI_MODEL env ho to wo, warna gemini-flash-latest.
+// Agar configured model 404 de (purana/retired model, jaise
+// gemini-2.0-flash naye key par) to ek dafa gemini-flash-latest
+// se dobara koshish hoti hai — warna user ko pata hi nahi chalta
+// ke jawab Gemini se aa hi nahi raha. Har nakami status ke saath
+// log hoti hai (key kabhi nahi).
 async function askGemini({ message, history, lang, contextText }) {
   const apiKey = geminiApiKey();
   if (!apiKey) return null;
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
-  const contents = [
-    ...history.slice(-10).map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    })),
-    { role: "user", parts: [{ text: message }] },
-  ];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: buildSystemPrompt({ lang, contextText }) }] },
-          contents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
-        }),
-        signal: controller.signal,
+  const configured = String(process.env.GEMINI_MODEL || "").trim();
+  const models = [...new Set([configured || DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL])];
+  const contents = geminiContents(history, message);
+  const systemInstruction = { parts: [{ text: buildSystemPrompt({ lang, contextText }) }] };
+  // Vercel function ki had 30s hai (vercel.json) aur live context
+  // load bhi waqt leta hai — Gemini ko kul 20s ka budget milta hai
+  // taake nakami par local fallback bhi waqt par jawab de sake.
+  const deadline = Date.now() + 20000;
+  for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3000) {
+      logAi("gemini", "timeout_budget", `model=${model}`);
+      return null;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remaining);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            systemInstruction,
+            contents,
+            // maxOutputTokens bara rakha hai: flash-latest ab
+            // thinking model hai aur sochne wale tokens bhi isi
+            // budget se kat-te hain — 700 par jawab adhoora ya
+            // khaali aa sakta tha.
+            generationConfig: { temperature: 0.6, maxOutputTokens: 2048 },
+          }),
+          signal: controller.signal,
+        }
+      );
+      if (!res.ok) {
+        logAi("gemini", `http_${res.status}`, `model=${model}`);
+        // Sirf model-na-milne (404) par dusra model try hota hai;
+        // quota/key/network ki nakami par dobara koshish bekaar hai.
+        if (res.status === 404 && model !== DEFAULT_GEMINI_MODEL) continue;
+        return null;
       }
-    );
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    return cleanAiReply(parts.map((part) => part?.text || "").join(""));
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+      const data = await res.json().catch(() => null);
+      // Har candidate/part shakal: pehla candidate jis mein asal
+      // text ho wahi jawab hai (baqi alternatives hain, jorne se
+      // jawab dohra ho jata); "thought" parts model ki andar ki
+      // soch hain, user ko kabhi nahi dikhte.
+      let text = "";
+      for (const candidate of data?.candidates || []) {
+        const parts = candidate?.content?.parts || [];
+        text = parts.filter((part) => part && !part.thought).map((part) => part.text || "").join("");
+        if (text.trim()) break;
+      }
+      if (!text.trim() && typeof data?.text === "string") text = data.text;
+      const reply = cleanAiReply(text);
+      if (reply) {
+        logAi("gemini", "ok", `model=${model}`);
+        return reply;
+      }
+      const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || "empty";
+      logAi("gemini", `empty_${String(reason).toLowerCase()}`, `model=${model}`);
+      return null;
+    } catch (err) {
+      logAi("gemini", err?.name === "AbortError" ? "timeout" : "network_error", `model=${model}`);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
 async function askOpenAI({ message, history, lang, contextText }) {
@@ -1405,18 +1505,24 @@ async function askOpenAI({ message, history, lang, contextText }) {
     { role: "user", content: message },
   ];
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: 700 }),
+      body: JSON.stringify({ model, messages, temperature: 0.6, max_tokens: 1000 }),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      logAi("openai", `http_${res.status}`, `model=${model}`);
+      return null;
+    }
     const data = await res.json().catch(() => null);
-    return cleanAiReply(data?.choices?.[0]?.message?.content);
-  } catch {
+    const reply = cleanAiReply(data?.choices?.[0]?.message?.content);
+    logAi("openai", reply ? "ok" : "empty", `model=${model}`);
+    return reply;
+  } catch (err) {
+    logAi("openai", err?.name === "AbortError" ? "timeout" : "network_error", `model=${model}`);
     return null;
   } finally {
     clearTimeout(timer);
@@ -1431,17 +1537,134 @@ async function askAi(args) {
     if (reply) return reply;
     // Gemini fail (quota/key/network) — OpenAI key bhi ho to wo
     // try karo, warna local fallback caller ke paas hai.
-    if (process.env.OPENAI_API_KEY) return askOpenAI(args);
+    if (process.env.OPENAI_API_KEY) {
+      const openAiReply = await askOpenAI(args);
+      if (openAiReply) return openAiReply;
+    }
+    logAi("local", "fallback_after_ai_failure");
     return null;
   }
-  if (process.env.OPENAI_API_KEY) return askOpenAI(args);
+  if (process.env.OPENAI_API_KEY) {
+    const reply = await askOpenAI(args);
+    if (!reply) logAi("local", "fallback_after_ai_failure");
+    return reply;
+  }
   return null;
 }
 
-/** Structured live-data sawal (exact number/status) local logic se
- * jawab pate hain — wahan hisaab database se seedha hota hai.
- * Baqi har sawal (project, tech, farming, general, casual, how-to
- * samjhaya) OpenAI ko jata hai jab key configured ho. */
+// Gemini/OpenAI ko bhejne wala LIVE context: har message par
+// database se taaza parha jata hai — listings (price, quantity,
+// freshness, sheher, farmer, warehouse, urgent + auto-accept),
+// warehouse stock + khaali jagah, loaders apne rates ke saath,
+// mandi board, weather advisories, aur user ke apne orders/bids.
+// Ek query fail ho to baqi phir bhi jati hain; poora database na
+// mile to context mein saaf likha jata hai ke live number NA
+// bataye — aam/project sawal phir bhi Gemini hi jawab deta hai.
+async function loadLiveContextText(session) {
+  let me = null;
+  let listings = [];
+  let stockRows = [];
+  let mandi = [];
+  let warehouses = [];
+  let loaders = [];
+  let alerts = [];
+  let orders = [];
+  let bids = [];
+  let liveOk = false;
+  try {
+    await connectDB();
+    try { me = session ? await User.findById(session.sub).lean() : null; } catch { me = null; }
+    try {
+      listings = await Listing.find({ status: "active" })
+        .populate("seller", "name city rating ratingCount verified")
+        .sort({ createdAt: -1 })
+        .lean();
+      liveOk = true;
+    } catch { listings = []; }
+    if (liveOk) {
+      try {
+        const stored = await Listing.find({ status: "active", warehouse: { $ne: null } })
+          .populate("warehouse", "name city")
+          .select("warehouse")
+          .lean();
+        const whById = new Map(stored.filter((r) => r.warehouse).map((r) => [String(r._id), r.warehouse]));
+        if (whById.size) {
+          listings = listings.map((l) => {
+            const w = whById.get(String(l._id));
+            return w ? { ...l, warehouse: w } : l;
+          });
+        }
+      } catch { /* warehouse ke naam optional hain */ }
+      try {
+        stockRows = await Stock.find({}).populate("warehouse", "name city").populate("owner", "name").lean();
+      } catch {
+        try { stockRows = await Stock.find({}).populate("owner", "name").lean(); } catch { stockRows = []; }
+      }
+      try { mandi = await MandiRate.find({}).lean(); } catch { mandi = []; }
+      try { warehouses = await Warehouse.find({}).lean(); } catch { warehouses = []; }
+      try { loaders = await User.find({ role: "loader", status: "active" }).lean(); } catch { loaders = []; }
+      try { alerts = await WeatherAlert.find({}).sort({ createdAt: -1 }).limit(5).lean(); } catch { alerts = []; }
+      if (me) {
+        try {
+          orders = me.role === "farmer"
+            ? await Order.find({ seller: me._id }).sort({ createdAt: -1 }).limit(5).lean()
+            : me.role === "buyer"
+              ? await Order.find({ buyer: me._id }).sort({ createdAt: -1 }).limit(5).lean()
+              : [];
+        } catch { orders = []; }
+        try {
+          if (me.role === "farmer") {
+            const mine = await Listing.find({ seller: me._id }).select("_id crop").lean();
+            const ids = mine.map((l) => l._id);
+            bids = ids.length
+              ? await Bid.find({ listing: { $in: ids } }).sort({ createdAt: -1 }).limit(5).populate("buyer", "name").populate("listing", "crop").lean()
+              : [];
+          } else if (me.role === "buyer") {
+            bids = await Bid.find({ buyer: me._id }).sort({ createdAt: -1 }).limit(5).populate("listing", "crop").lean();
+          }
+        } catch { bids = []; }
+      }
+    }
+  } catch { /* liveOk false rahega — neeche imaandar note jata hai */ }
+
+  const userLine = me
+    ? `Current user: ${me.name}, role ${me.role}${me.city ? `, city ${me.city}` : ""}, email ${me.email}`
+    : session
+      ? `Current user: ${session.name}, role ${session.role} (full account details could not be read just now)`
+      : "Current user: not logged in";
+  if (!liveOk) {
+    return `${userLine}\n(live database could not be reached at this moment — do not state any crop price, quantity, rate, stock or order status; answer general/project/casual questions normally and say live data is temporarily unavailable only if asked about it)`;
+  }
+  const listingLine = (l) => {
+    const auto = l.autoAcceptTotal
+      ? `, auto-accept total Rs. ${l.autoAcceptTotal.toLocaleString()} for the full lot (= Rs. ${(l.autoAcceptTotal / l.quantityKg).toFixed(2).replace(/\.?0+$/, "")}/kg)`
+      : "";
+    return `• ${l.crop}: ${l.quantityKg.toLocaleString()} kg at Rs. ${l.pricePerKg}/kg — ${l.city}, farmer ${l.seller?.name || "Farmer"}, freshness ${l.freshness}%${l.warehouse ? `, stored at ${l.warehouse.name}` : ", at the farm"}${l.urgent ? " — URGENT SALE" : ""}${auto}`;
+  };
+  const storedByWh = new Map();
+  for (const r of stockRows) {
+    const key = r.warehouse?.name || "Warehouse";
+    storedByWh.set(key, (storedByWh.get(key) || 0) + r.quantityKg);
+  }
+  return [
+    userLine,
+    `Live crop listings (${listings.length}, total ${listings.reduce((s, l) => s + l.quantityKg, 0).toLocaleString()} kg):`,
+    ...(listings.length ? listings.slice(0, 25).map(listingLine) : ["(none listed right now)"]),
+    `Warehouse stock: ${stockRows.length ? stockRows.slice(0, 25).map((r) => `${r.crop} ${r.quantityKg.toLocaleString()} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%, owner ${r.owner?.name || "Farmer"}`).join("; ") : "(empty)"}`,
+    `Warehouses: ${warehouses.length ? warehouses.map((w) => `${w.name}, ${w.city}${w.address ? `, ${w.address}` : ""}, capacity ${(w.capacityKg || 0).toLocaleString()} kg, stored ${(storedByWh.get(w.name) || 0).toLocaleString()} kg, free ${Math.max(0, (w.capacityKg || 0) - (storedByWh.get(w.name) || 0)).toLocaleString()} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
+    `Loaders: ${loaders.length ? loaders.slice(0, 15).map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${(l.vehicleCapacityKg || 0).toLocaleString()} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}${l.ratingCount ? `, rating ${l.rating} (${l.ratingCount})` : ""}`).join("; ") : "(none registered)"}`,
+    `Mandi board rates: ${mandi.length ? mandi.map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
+    `Weather advisories: ${alerts.length ? alerts.map((a) => `${a.city}: ${a.title}${a.message ? ` — ${a.message}` : ""}`).join("; ") : "(none right now)"}`,
+    ...(orders.length ? [`User's latest orders: ${orders.map((o) => `${o.crop} ${o.quantityKg.toLocaleString()} kg, Rs. ${o.totalAmount.toLocaleString()}, status ${o.status}, payment ${o.paymentStatus}`).join("; ")}`] : []),
+    ...(bids.length ? [`Latest bids ${me?.role === "farmer" ? "received on the user's listings" : "placed by the user"}: ${bids.map((b) => `${b.listing?.crop || "Crop"}${b.buyer?.name ? ` by ${b.buyer.name}` : ""} Rs. ${b.amountPerKg}/kg, total Rs. ${b.totalAmount.toLocaleString()}, status ${b.status}`).join("; ")}`] : []),
+  ].join("\n");
+}
+
+/** Sirf LOCAL FALLBACK ke liye hai (koi key nahi / API fail):
+ * structured live-data sawal neeche wali exact local logic se
+ * jawab pate hain, baqi pehle local knowledge layer se. Key
+ * configured ho to ye gate kabhi Gemini ko nahi rokta — har
+ * message upar GEMINI FIRST hisse se pehle hi ja chuka hota hai. */
 function isStructuredLiveIntent(qFlat) {
   return /(mandi|bhaao|bhao)/.test(qFlat)
     || /(cheapest|sasta|sasti|mehnga|mehngi|expensive|sab se kam price|sab se zyada price|best crop|sab se achi fasal|taaza maal|freshness kitni)/.test(qFlat)
@@ -1557,7 +1780,24 @@ export async function POST(req) {
   try { session = await getSessionUser(); } catch { session = null; }
   const sessionName = session?.name || "dost";
 
-  // ---- HISSA 1: LOCAL jawab (koi database, koi external API nahi) ----
+  // ---- GEMINI FIRST (key configured ho to HAR message) ----
+  // Casual/random baat, salaam, pehchan, language switch, project,
+  // structured live-data — koi bhi message local intercept se
+  // pehle NAHI rukta. Live DB context + history + exact-language
+  // rule ke saath seedha Gemini (warna OpenAI) ko jata hai, taake
+  // jawab bilkul waisa ho jaisa Gemini/ChatGPT se baat karne par
+  // milta hai. Sirf API fail ho jaye to neeche wala local
+  // assistant jawab deta hai (aiTried ki wajah se API dobara try
+  // nahi hoti — waqt bhi bachta hai, quota bhi).
+  let aiTried = false;
+  if (hasAiKey()) {
+    aiTried = true;
+    const contextText = await loadLiveContextText(session);
+    const aiReply = await askAi({ message, history, lang, contextText });
+    if (aiReply) return done(aiReply);
+  }
+
+  // ---- HISSA 1: LOCAL jawab (sirf fallback: koi key nahi / API fail) ----
   if (isGreetingOnly(message)) {
     // Salaam ka jawab SIRF Walaikum Salam + "kya madad karoon?" hai —
     // is ke ilawa kuch nahi: na fasal ka sawal, na lambi pehchan.
@@ -1879,7 +2119,8 @@ export async function POST(req) {
     {
       const kbDown = localKnowledgeReply(qFlat, message, lang, session);
       if (kbDown) return done(kbDown);
-      const aiDown = await askAi({ message, history, lang, contextText: "(live database could not be reached at this moment — do not state any crop price, quantity, rate or order status; answer general/project questions only and say live data is temporarily unavailable if asked about it)" });
+      // aiTried ho to API pehle hi fail ho chuki hai — dobara try nahi.
+      const aiDown = aiTried ? null : await askAi({ message, history, lang, contextText: "(live database could not be reached at this moment — do not state any crop price, quantity, rate or order status; answer general/project questions only and say live data is temporarily unavailable if asked about it)" });
       if (aiDown) return done(aiDown);
     }
     return done(lang === "roman" || lang === "ur"
@@ -1990,37 +2231,12 @@ export async function POST(req) {
     return ` — auto-accept (farmer-set total for the full lot): Rs. ${l.autoAcceptTotal.toLocaleString()} = Rs. ${perKgTxt}/kg × ${l.quantityKg.toLocaleString()} kg`;
   };
 
-  // ---------- Gemini/OpenAI brain (key configured ho to) + local KB ----------
-  // Structured live sawal neeche local exact logic se jawab pate
-  // hain. Baqi har sawal pehle Gemini (warna OpenAI) ko jata hai LIVE context ke
-  // saath; key na ho / API fail ho to local knowledge layer wahi
-  // sawal jawab deti hai — bot kabhi khaali nahi rehta.
+  // ---------- local knowledge layer (sirf fallback) ----------
+  // Yahan tak sirf wahi message pohnchta hai jis ka jawab Gemini/
+  // OpenAI se nahi aaya (koi key nahi, ya API fail). Structured
+  // live sawal neeche exact local logic se jawab pate hain; baqi
+  // pehle local knowledge layer se — bot kabhi khaali nahi rehta.
   if (!isStructuredLiveIntent(qFlat)) {
-    if (hasAiKey()) {
-      let ctxWarehouses = [];
-      let ctxLoaders = [];
-      let ctxOrders = [];
-      let ctxBids = [];
-      try { ctxWarehouses = await Warehouse.find({}).lean(); } catch { ctxWarehouses = []; }
-      try { ctxLoaders = await User.find({ role: "loader", status: "active" }).lean(); } catch { ctxLoaders = []; }
-      if (me) {
-        try { ctxOrders = await (me.role === "farmer" ? Order.find({ seller: me._id }) : Order.find({ buyer: me._id })).sort({ createdAt: -1 }).limit(3).lean(); } catch { ctxOrders = []; }
-        try { ctxBids = await Bid.find(me.role === "farmer" ? {} : { buyer: me._id }).sort({ createdAt: -1 }).limit(3).lean(); } catch { ctxBids = []; }
-      }
-      const contextText = [
-        `Current user: ${me ? `${me.name}, role ${me.role}${me.city ? `, city ${me.city}` : ""}` : "not logged in"}`,
-        `Live crop listings (${listings.length}):`,
-        ...(listings.length ? listings.slice(0, 20).map(listingLine) : ["(none listed right now)"]),
-        `Warehouse stock: ${stock.length ? stock.map((r) => `${r.crop} ${r.quantityKg} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%`).join("; ") : "(empty)"}`,
-        `Warehouses: ${ctxWarehouses.length ? ctxWarehouses.map((w) => `${w.name}, ${w.city}, capacity ${w.capacityKg} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
-        `Loaders: ${ctxLoaders.length ? ctxLoaders.map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${l.vehicleCapacityKg || 0} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
-        `Mandi rates: ${mandi.length ? mandi.map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
-        ...(ctxOrders.length ? [`User's latest orders: ${ctxOrders.map((o) => `${o.crop} ${o.quantityKg} kg, Rs. ${o.totalAmount}, status ${o.status}, payment ${o.paymentStatus}`).join("; ")}`] : []),
-        ...(ctxBids.length ? [`Latest bids: ${ctxBids.map((b) => `Rs. ${b.amountPerKg}/kg, total Rs. ${b.totalAmount}, status ${b.status}`).join("; ")}`] : []),
-      ].join("\n");
-      const aiReply = await askAi({ message, history, lang, contextText });
-      if (aiReply) return done(aiReply);
-    }
     const kb = localKnowledgeReply(qFlat, message, lang, session);
     if (kb) return done(kb);
   }
