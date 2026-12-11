@@ -82,6 +82,18 @@ const ROMAN_STRONG_WORDS = new Set([
   "taaza", "sab", "nahi", "nahin", "karo", "karna", "wala", "wali",
   "naam", "bas", "bata", "maal", "konsa", "konsi", "kaunsi", "sasti", "mehngi",
   "dikhao", "sirf", "fasalain", "faslain",
+  // Slang / short / typo-ish Roman Urdu jo roz ki chat mein aata hai.
+  // "Pakistan ka capital" mein sirf "ka" hai — ye English lafz nahi
+  // hai, is liye jawab Roman Urdu mein hi aana chahiye, English mein
+  // nahi. "yr scene kya hai", "bid kese lagti hai", "500 kg gehu ke
+  // kitne paisay" — ye sab isi list se sahi zabaan pakarte hain.
+  "ka", "ki", "ke", "ko", "se", "yr", "yar", "kese", "kesy", "kaisay",
+  "kaisy", "paisay", "paise", "paisa", "asal", "asaan", "asan", "lagti",
+  "lagta", "hota", "hoti", "hote", "boli", "btao", "btado", "kr", "kro",
+  "krna", "karde", "scene", "gehu", "gehun", "gandum", "chawal", "tamatar",
+  "aloo", "pyaz", "makai", "faslein", "wala", "wali", "walay", "raha",
+  "rahi", "rahe", "gaya", "gayi", "aaya", "aayi", "dena", "lena", "chalo",
+  "matlab", "wese", "wesay", "phir", "toh", "bhi", "na", "han", "haan",
 ]);
 
 function detectLang(text) {
@@ -109,14 +121,48 @@ function detectLang(text) {
  * badalta hai: sirf pichli 12 baatein, har ek 1000 akshar tak,
  * role sirf "user" ya "assistant". History DATA hai, instruction
  * nahi — system prompt isey kabhi usool nahi banata. */
+// Purane LOCAL template / deflection jawab history se hata diye jate
+// hain jab history Gemini ko bheji jati hai. Warna Gemini unhi
+// template jumlon ko apni pichli baat samajh kar unhi ki nakal karta
+// tha ("samajh nahi aaya", menu, "message parh kar usi ka jawab doon
+// ga") aur jawab ChatGPT/Gemini jaisa lagta hi nahi tha. User ke
+// messages hamesha rehte hain — context wahi hai; sirf assistant ke
+// woh purane template girte hain jo asal guftagu nahi the.
+const TEMPLATE_REPLY_PATTERNS = [
+  /samajh nahi (aaya|aayi|aya)/i,
+  /pakki maloomat maujood nahi/i,
+  /andazay se (jawab|kuch) nahi/i,
+  /aap mujh se ye pooch sakte hain/i,
+  /message parh kar usi ka jawab/i,
+  /main aap ka message parh/i,
+  /network masla/i,
+  /koi boli nahi aayi/i,
+  /aap ne sirf .* likha hai/i,
+  /jo poochna hai,? (wo|bas) likh dein/i,
+  /what would you like to know/i,
+  /(write|likh).{0,20}(your question|apna sawal|sawal likh)/i,
+  /ji,? boliye/i,
+  /kya poochna hai/i,
+  /sawal likh (dein|kar)/i,
+  /bas jo janna hai wo likh dein/i,
+  /assalamualaikum.*main agri ?connect ka ai assistant/i,
+  /welcome to agri ?connect/i,
+];
+function isTemplateAssistantReply(content) {
+  const text = String(content || "");
+  return TEMPLATE_REPLY_PATTERNS.some((re) => re.test(text));
+}
+
 function cleanHistory(body) {
   const h = Array.isArray(body?.history) ? body.history : [];
   const out = [];
-  for (const m of h.slice(-12)) {
+  for (const m of h.slice(-16)) {
     const roleRaw = String(m?.role || m?.from || "").toLowerCase();
     const role = roleRaw === "user" || roleRaw === "me" ? "user" : roleRaw === "assistant" || roleRaw === "ai" ? "assistant" : null;
-    const content = String(m?.content || m?.text || "").trim().slice(0, 1000);
-    if (role && content) out.push({ role, content });
+    const content = String(m?.content || m?.text || "").trim().slice(0, 1500);
+    if (!role || !content) continue;
+    if (role === "assistant" && isTemplateAssistantReply(content)) continue;
+    out.push({ role, content });
   }
   return out;
 }
@@ -199,6 +245,13 @@ const MISSPELLING_MAP = {
   mehngaa: "mehnga",
   mahnga: "mehnga",
   ware: "warehouse",
+  kese: "kaise", kesy: "kaise", kaisay: "kaise", kaisy: "kaise",
+  btao: "batao", btado: "batao", bataoo: "batao",
+  kr: "kar", kro: "karo", krna: "karna", krdo: "kardo",
+  paisay: "paise", pysay: "paise", rupay: "rupaye",
+  asaan: "asan", lagtii: "lagti", chahye: "chahiye", chaye: "chahiye",
+  hy: "hai", h: "hai", hn: "hain", nhi: "nahi", nai: "nahi",
+  yr: "yaar", scenee: "scene", projct: "project", proect: "project",
 };
 
 /** Poore message par misspelling map lagata hai (word by word). */
@@ -458,7 +511,7 @@ function isVagueOnly(raw) {
 
 /** "Mera aik sawal h apse" — user sirf ye keh raha hai ke use kuch
  * poochna hai; asal sawal abhi aaya hi nahi. Jawab sirf itna hai:
- * "Ji, zaroor — apna sawal likh dein." Koi fasal invent nahi hoti.
+ * ek makhsoos, fitri jawab. Koi fasal invent nahi hoti.
  * (Agar usi message mein asal sawal bhi ho — "mera sawal hai, wheat
  * kitna hai?" — to ye gate NAHI lagta; sawal aage route hota hai.) */
 function isQuestionAnnouncement(qFlat, raw) {
@@ -467,16 +520,20 @@ function isQuestionAnnouncement(qFlat, raw) {
   return /(mera (aik|ek) sawal|aik sawal|ek sawal|mera sawal|sawal poochna|kuch poochna|i have a question|i have one question|one question|میرا ایک سوال|ایک سوال)/.test(qFlat);
 }
 
+// BANNED deflection template (generic write-your-question wala):
+// write your question" wala template kabhi jawab nahi banta. User ne
+// sirf ye kaha ho ke sawal hai, ya sirf "hmm/or batao" kaha ho, to
+// jawab ek makhsoos, fitri baat hai — topic ki taraf ishara karke.
 function announcementReply(lang) {
-  if (lang === "ur") return "جی، ضرور — اپنا سوال لکھ دیں، میں جواب دوں گا۔";
-  if (lang === "roman") return "Ji, zaroor — apna sawal likh dein, main jawab doon ga.";
-  return "Of course — please write your question, and I will answer it.";
+  if (lang === "ur") return "جی ضرور، میں سن رہا ہوں — کس بارے میں ہے آپ کا سوال؟ فصل، order، یا کوئی اور بات؟";
+  if (lang === "roman") return "Ji zaroor, main sun raha hoon — kis baare mein hai aap ka sawal? Fasal, order, ya koi aur baat?";
+  return "Of course, I am listening — what is your question about? A crop, an order, or something else?";
 }
 
 function vagueReply(lang) {
-  if (lang === "ur") return "جی، بولیے — کیا پوچھنا ہے؟";
-  if (lang === "roman") return "Ji, boliye — kya poochna hai?";
-  return "Yes — what would you like to ask?";
+  if (lang === "ur") return "ہمم، میں یہیں ہوں — پچھلی بات پر اور بتاؤں یا کوئی نئی بات ہے ذہن میں؟";
+  if (lang === "roman") return "Hmm, main yahin hoon — pichli baat par aur bataoon ya koi nayi baat hai zehen mein?";
+  return "Hmm, I am right here — shall I continue on the last topic, or is something new on your mind?";
 }
 
 // ---------- comprehension check ("tum samajh gaye…?") ----------
@@ -491,9 +548,9 @@ function isComprehensionCheck(qFlat) {
 }
 
 function comprehensionReply(lang) {
-  if (lang === "ur") return "جی، میں سمجھ گیا — آپ جو بھی پوچھنا چاہتے ہیں، پوچھ لیں۔";
-  if (lang === "roman") return "Ji, main samajh gaya — aap jo bhi poochna chahte hain, pooch lein.";
-  return "Yes, I understand — please go ahead and ask whatever you would like.";
+  if (lang === "ur") return "جی، میں سمجھ گیا — آپ بے فکر ہو کر اپنی بات جاری رکھیں، میں ساتھ ساتھ جواب دیتا رہوں گا۔";
+  if (lang === "roman") return "Ji, main samajh gaya — aap be-fikar ho kar apni baat jaari rakhein, main saath saath jawab deta rahoon ga.";
+  return "Yes, I understand — carry on with what you were saying and I will keep answering along the way.";
 }
 
 // ---------- season sawal ki pehchan ----------
@@ -617,15 +674,42 @@ function tryArithmetic(raw) {
   }
 }
 
+// Har fact teeno zabaanon mein: "Pakistan ka capital" Roman Urdu hai
+// to jawab bhi Roman Urdu mein — pehle ye hamesha English aata tha.
 const GENERAL_FACTS = [
-  [/capital of pakistan|pakistan (ka|ki) (capital|darul hukumat)|pakistan ka darul hukumat/, "The capital of Pakistan is Islamabad."],
-  [/capital of india|india (ka|ki) capital/, "The capital of India is New Delhi."],
-  [/largest city of pakistan|pakistan ka sab se bara sheher|biggest city of pakistan/, "Karachi is the largest city of Pakistan."],
-  [/national language of pakistan|pakistan ki qaumi zaban/, "Urdu is the national language of Pakistan."],
-  [/founder of pakistan|quaid.?e.?azam (kaun|kon)|bani.?e.?pakistan/, "Quaid-e-Azam Muhammad Ali Jinnah is the founder of Pakistan."],
-  [/pakistan (kab|when) (bana|azad|independence)|independence day of pakistan/, "Pakistan came into being on 14 August 1947."],
-  [/currency of pakistan|pakistan ki currency/, "Pakistan's currency is the Pakistani Rupee (PKR / Rs.)."],
+  [/capital of pakistan|pakistan (ka|ki) (capital|darul hukumat)|pakistan ka darul hukumat/,
+    "The capital of Pakistan is Islamabad.",
+    "Pakistan ka capital Islamabad hai.",
+    "پاکستان کا دارالحکومت اسلام آباد ہے۔"],
+  [/capital of india|india (ka|ki) capital/,
+    "The capital of India is New Delhi.",
+    "India ka capital New Delhi hai.",
+    "بھارت کا دارالحکومت نئی دہلی ہے۔"],
+  [/largest city of pakistan|pakistan ka sab se bara sheher|biggest city of pakistan/,
+    "Karachi is the largest city of Pakistan.",
+    "Karachi Pakistan ka sab se bara sheher hai.",
+    "کراچی پاکستان کا سب سے بڑا شہر ہے۔"],
+  [/national language of pakistan|pakistan ki qaumi zaban/,
+    "Urdu is the national language of Pakistan.",
+    "Urdu Pakistan ki qaumi zaban hai.",
+    "اردو پاکستان کی قومی زبان ہے۔"],
+  [/founder of pakistan|quaid.?e.?azam (kaun|kon)|bani.?e.?pakistan/,
+    "Quaid-e-Azam Muhammad Ali Jinnah is the founder of Pakistan.",
+    "Quaid-e-Azam Muhammad Ali Jinnah Pakistan ke bani hain.",
+    "قائداعظم محمد علی جناح پاکستان کے بانی ہیں۔"],
+  [/pakistan (kab|when) (bana|azad|independence)|independence day of pakistan/,
+    "Pakistan came into being on 14 August 1947.",
+    "Pakistan 14 August 1947 ko bana tha.",
+    "پاکستان 14 اگست 1947 کو بنا تھا۔"],
+  [/currency of pakistan|pakistan ki currency/,
+    "Pakistan's currency is the Pakistani Rupee (PKR / Rs.).",
+    "Pakistan ki currency Pakistani Rupee (PKR / Rs.) hai.",
+    "پاکستان کی کرنسی پاکستانی روپیہ (PKR) ہے۔"],
 ];
+function generalFactReply(entry, lang) {
+  const [, en, roman, ur] = entry;
+  return lang === "ur" ? ur : lang === "roman" ? roman : en;
+}
 
 const JOKES = [
   "Why did the scarecrow win an award? Because he was outstanding in his field! 😄",
@@ -983,7 +1067,7 @@ function localKnowledgeReply(qFlat, message, lang, session) {
 
   // --- project: kya hai / maqsad / features / kaise kaam karta hai ---
   if (!has(/(next\.?js|react|technology|tech stack|kis mein bana|kis me bana)/) && has(/(agriconnect|agri connect|ایگری کنیکٹ|ایگریکنیکٹ)/) && has(/(kya hai|kya h|what is|kis liye|maqsad|purpose|features|kaise kaam|how does|explain|samjhao|batao|کیا ہے|مقصد)/)
-    || (!has(/(next\.?js|react|technology|tech stack|kis mein bana|kis me bana)/) && has(/(ye project|is project|ye system|is system|ye website|is website|ye app|is app).*(kya hai|kis liye|maqsad|purpose|features|kaise kaam|what|why|banaya|bana hai)/))
+    || (!has(/(next\.?js|react|technology|tech stack|kis mein bana|kis me bana)/) && has(/(ye project|is project|ye system|is system|ye website|is website|ye app|is app).*(kya hai|hai kya|asal|asaan|asan|kis liye|maqsad|purpose|features|kaise kaam|what|why|banaya|bana hai)/))
     || has(/(project|system) (ka )?(maqsad|purpose|features)/)) {
     return tri(lang,
       "AgriConnect is an Agriculture Management System that connects farmers directly with buyers — without the middleman. A farmer lists his crop (quantity, price per kg, city, freshness), buyers Buy Now or place bids, the farmer accepts the bid he likes, payment stays safely held (escrow) until delivery, a loader delivers the crop to the buyer's address, and warehouses store crops when needed. It has Farmer, Buyer, Loader, Warehouse Manager and Admin portals, live mandi rates, Urgent Sale for spoiling crops, chat between connected users, notifications and this AI Assistant.",
@@ -1084,6 +1168,10 @@ function localKnowledgeReply(qFlat, message, lang, session) {
     "Urgent Sale is for a crop that is spoiling or must sell fast: the farmer marks the listing Urgent, often at a lower price, and can set an auto-accept price so a good bid becomes an order instantly. Example: a crop worth Rs. 10,000 that is going bad can be put on Urgent Sale so it sells quickly for Rs. 3,000–4,000 instead of being wasted.",
     "Urgent Sale us fasal ke liye hai jo kharab ho rahi ho ya jaldi bikni ho: farmer listing ko Urgent mark karta hai, aksar kam price par, aur auto-accept price set kar sakta hai taake achi boli foran order ban jaye. Misaal: Rs. 10,000 ki fasal kharab ho rahi ho to Urgent Sale par laga kar wo jaldi Rs. 3,000–4,000 mein bik jati hai, zaya honay ki bajaye.",
     "Urgent Sale اس فصل کے لیے ہے جو خراب ہو رہی ہو یا جلدی بکنی ہو: کسان listing کو Urgent mark کرتا ہے اور auto-accept price set کر سکتا ہے تاکہ اچھی بولی فوراً order بن جائے۔");
+  if (has(/(bid|boli|بولی)/) && has(/(kaise|kese|lagti|lagta|lagana|lagani|lagaoon|how|tareeqa|طریقہ|کیسے|لگتی)/) && !has(/(kai|many|multiple|kitne bande)/)) return tri(lang,
+    "Bidding works like this:\n1. Open the crop's listing in the Marketplace\n2. In Place Bid, write your price per kg (and quantity if asked) and send the bid\n3. The farmer sees your bid in Live Bids — many buyers can bid, and the farmer accepts the one he likes\n4. If he accepts, your order is created and you get a notification; then add your delivery address and choose a loader in My Orders.\nOn Urgent Sale with auto-accept, a bid at/above the set price becomes an order automatically.",
+    "Bid is tarah lagti hai:\n1. Marketplace mein fasal ki listing kholein\n2. Place Bid mein apni price per kg likh kar bid bhej dein\n3. Farmer ko aap ki boli Live Bids mein nazar aayegi — kai buyers boli laga sakte hain, farmer jis ki pasand aaye use accept karta hai\n4. Accept ho jaye to aap ka order ban jata hai aur notification milti hai; phir My Orders mein delivery address likhein aur loader choose karein.\nUrgent Sale par auto-accept price ho to us price ya zyada ki boli khud order ban jati hai.",
+    "بولی اس طرح لگتی ہے:\n1. Marketplace میں فصل کی listing کھولیں\n2. Place Bid میں اپنی قیمت فی kg لکھ کر بولی بھیج دیں\n3. Farmer کو آپ کی بولی Live Bids میں نظر آئے گی — کئی buyers بولی لگا سکتے ہیں، farmer جس کی پسند آئے اسے accept کرتا ہے\n4. Accept ہو جائے تو آپ کا order بن جاتا ہے اور notification ملتی ہے؛ پھر My Orders میں delivery address لکھیں اور loader منتخب کریں۔");
   if (has(/(bid|boli|بولی)/) && has(/(3|4|\bkai\b|many|multiple|kitne bande|sab bid|farmer.*(marzi|choose|kis ko|kisko)|kisko sell|kis ko sell)/)) return tri(lang,
     "Yes — many buyers can bid on the same crop. All bids reach the farmer's Live Bids with each buyer's price and quantity, and it is entirely the farmer's choice: he accepts the bid he likes and rejects the rest. Accepting creates the order and a delivery job for a loader. Only on Urgent Sale with auto-accept does a bid at or above the set price become an order automatically.",
     "Ji haan — aik hi fasal par kai buyers boli laga sakte hain. Saari boliyan farmer ke Live Bids mein aati hain, har buyer ki price aur quantity ke saath, aur farmer ki poori marzi hai: jis ki boli pasand aaye use accept kare, baaki reject. Accept hote hi order ban jata hai aur loader ko delivery job jati hai. Sirf Urgent Sale par auto-accept price ya us se zyada ki boli khud order ban jati hai.",
@@ -1363,21 +1451,35 @@ function hasAiKey() {
 // facts, exact-language + switch-stick rule, aur live DB context —
 // taake Gemini ho ya OpenAI, jawab ka mayaar aur zabaan wahi rahe.
 function buildSystemPrompt({ lang, contextText }) {
+  // FULL Gemini/ChatGPT-style chat: koi chhota/template jawab nahi,
+  // koi topic refusal nahi, koi "sirf crops" ki pabandi nahi. Live
+  // data sirf tab istemal hota hai jab sawal us ke baare mein ho.
   return [
-    "You are the AI Assistant inside AgriConnect, an Agriculture Management System built by Zain Awan with Next.js (JavaScript only), React, MongoDB Atlas, deployed on Vercel.",
-    "Project facts you must use correctly: Farmers list crops (quantity kg, price per kg, city, freshness %) in the Marketplace. Buyers Buy Now or place bids; many buyers can bid on one crop and the farmer chooses whom to sell to by accepting one bid. Urgent Sale is for spoiling crops, with an optional auto-accept price that turns a bid at/above it into an order automatically. Payment is escrow: buyer chooses JazzCash/Easypaisa/Bank Transfer/Card/Cash on Delivery, money stays HELD with AgriConnect until delivery is confirmed, then it is RELEASED to the farmer; if delivery fails it is refunded. Loaders set their own vehicle, capacity and rate per kg, accept delivery jobs/requests, pick up from the farm or the warehouse where the crop is stored, deliver to the buyer's address, report live location and delivery proof. Warehouse Managers add warehouses (city, capacity, storage rate per kg) and approve/reject farmers' booking requests; approved crops enter warehouse stock. Connected users (buyer/farmer/loader/warehouse) chat with each other in WhatsApp-style conversations. Admin manages users, warehouses, mandi rates, weather advisories and complaints, and is hidden from the public site. Registration: choose a role (Farmer/Buyer/Loader/Warehouse Manager), then log in with email and password to reach your portal. There is no commission deducted from the farmer's crop price; loader transport is separate at the loader's rate.",
-    `Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. The user may write in Roman Urdu, English or Urdu script, with typos, synonyms and mixed language — understand the meaning, not just exact words. If the user asked to switch language, the whole reply stays in that language.`,
-    "Answer exactly what was asked, helpfully and directly, like a knowledgeable assistant: project questions, farming, technology (JavaScript/React/Next.js/backend/MongoDB), Pakistan and general knowledge, calculations, comparisons, recommendations, casual chat — anything. Use the conversation history for follow-ups (\"uski price?\", \"aur dusri wali?\").",
-    "Casual or random talk (mood, jokes, daily life, opinions, follow-ups, anything outside the project) gets a natural, warm, human reply to THAT message — do not drag the conversation back to crops or stock unless the user brings it up, and do not answer casual talk with a menu of things you can do.",
-    "For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below. Never invent a price, quantity, rate, name or status that is not in it. If something is not in the live data, say honestly that it is not available/listed right now. For cheapest/most expensive/best, lead with the single crop asked and give the reason (price/freshness). For quantity × price, show the arithmetic. A listing price is NOT a mandi rate — never present one as the other; if the mandi board shows the same rate in every city, say the board rate is the same in all cities instead of pretending they differ.",
-    "The current user's name, role and city are in the LIVE DATA: \"main kaun hoon? / who am I?\" is answered from that; if it says not logged in, say so honestly. \"Aap kaun hain? / who are you?\" — you are AgriConnect's AI Assistant.",
-    "If the user greets with salaam (and nothing else), reply only Walaikum Salam and ask how you can help. If the user asks to switch language, confirm briefly in the NEW language and answer the rest of the message in that language too. Never use deflection phrases like saying you merely noted/read the message; always answer directly. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing. Keep answers clear and not overly long; use short lists for steps.",
+    "You are the AI Assistant inside AgriConnect, talking with the user exactly the way Gemini or ChatGPT talks: warm, natural, conversational, intelligent, and fully responsive to whatever the person actually said. You are not a menu, not a form, and not a template machine. AgriConnect is an Agriculture Management System built by Zain Awan with Next.js (JavaScript only), React, MongoDB Atlas, deployed on Vercel — but that is your home, not a cage: you happily talk about anything the user talks about.",
     "",
-    "LIVE DATA (from AgriConnect database right now):",
-    contextText || "(live data unavailable at this moment)",
+    "UNDERSTANDING THE USER (most important): The user often writes Roman Urdu slang, broken or half-finished sentences, typos, missing letters, mixed Urdu-English in one line, short fragments (\"yr scene kya hai\", \"bid kese lagti hai\", \"500 kg gehu ke kitne paisay\", \"ye project asal mein hai kya asaan words mein\"), and voice-typing / transcription errors where words come out wrong (for example \"conservation\" meaning conversation/chat, \"kese\" meaning kaise, \"gehu\" meaning wheat/gandum, \"paisay\" meaning money, Hindi/Urdu words transcribed in odd spellings). ALWAYS infer the intended meaning from the words, the conversation history and common sense, the way a smart human friend would. NEVER say \"samajh nahi aaya\", \"I don't understand\", or ask the user to repeat/rephrase something that a reasonable person could understand. Only if a message is genuinely ambiguous even after using history, give your best understanding first and then ask one short clarifying question. Short fragments are normal chat: \"aur dusri wali?\", \"uski price?\", \"phir?\" continue the previous topic from history.",
+    "",
+    "BANNED DEFLECTION (never, in any language): Do NOT reply with generic deflections like \"Sure, what would you like to know? Write your question and I will answer it\", \"Ji boliye, kya poochna hai? Sawal likh kar bhejein, main jawab dunga\", \"please write/rewrite your question\", or any variant asking the user to write, rewrite, repeat or rephrase their message. If a word is unclear, infer it from the fragment, typos and history and ANSWER. Only if the topic itself is genuinely ambiguous, ask ONE specific clarifying question about that topic (for example \"kis fasal ki price pooch rahe hain — wheat ya rice?\"), never a generic \"what do you want to ask?\".",
+    "",
+    `LANGUAGE: Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. Mirror the user's own language exactly: Roman Urdu in, Roman Urdu out (natural spoken Roman Urdu, mixing common English words like project/bid/price the way the user does); English in, English out; Urdu script in, Urdu script out. If the user asked to switch language (\"ab english mein baat karo\", \"urdu mein bolo\", \"roman mein bolo\"), confirm briefly in the NEW language and stay in it for this and following replies until they switch again. Never answer a Roman Urdu message in English or an English message in Roman Urdu.`,
+    "",
+    "HOW TO ANSWER: Answer the actual message, fully and naturally, at the length the question deserves — a one-line fragment can get a short friendly reply, a real question gets a complete explanation with examples if that helps. Casual/random talk (mood, jokes, daily life, opinions, studies, technology, Pakistan, general knowledge, maths, anything) gets a genuine conversational reply to THAT topic; do not drag every reply back to crops, stock or AgriConnect features, do not end casual replies with a menu of things you can do, and do not repeat a stock opening line. Use the conversation history so follow-ups make sense. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing — but first try to actually answer.",
+    "",
+    "PROJECT FACTS (use when the project is asked about, explain simply if asked for easy words): Farmers list crops (quantity kg, price per kg, city, freshness %) in the Marketplace. Buyers Buy Now or place bids; many buyers can bid on one crop and the farmer chooses whom to sell to by accepting one bid — so \"bid kese lagti hai\" means: open the crop listing in Marketplace, enter your price per kg in Place Bid, send it; the farmer sees it in Live Bids and accepts or rejects; acceptance creates the order. Urgent Sale is for spoiling crops, with an optional auto-accept price that turns a bid at/above it into an order automatically. Payment is escrow: buyer chooses JazzCash/Easypaisa/Bank Transfer/Card/Cash on Delivery, money stays HELD with AgriConnect until delivery is confirmed, then RELEASED to the farmer; failed delivery is refunded. Loaders set their own vehicle, capacity and rate per kg, accept delivery jobs/requests, pick up from the farm or the warehouse where the crop is stored, deliver to the buyer's address, report live location and delivery proof. Warehouse Managers add warehouses and approve/reject booking requests; approved crops enter warehouse stock. Connected users (buyer/farmer/loader/warehouse) chat WhatsApp-style. Admin manages users, warehouses, mandi rates, weather advisories and complaints, hidden from the public site. Registration: choose a role (Farmer/Buyer/Loader/Warehouse Manager), then log in. No commission is deducted from the farmer's crop price; loader transport is separate at the loader's rate.",
+    "",
+    "LIVE DATA RULES (only when relevant): For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below — never invent a price, quantity, rate, name or status. If the user asks which crops ARE available and which are NOT (\"abhi kaun kaun si faslein hain aur kaun si nahi\"), list BOTH: the available ones from live listings (quantity, price, city) AND the common crops from the 'not listed right now' line in the live data, clearly saying those are not listed/available right now. For cheapest/most expensive/best, lead with the single crop asked and the reason (price/freshness). For any quantity/money calculation ALWAYS show the arithmetic with live price, e.g. 500 kg gehu (Wheat) at Rs. 34/kg = 500 x 34 = Rs. 17,000, and say whether that quantity is available; loader transport is extra. A listing price is NOT a mandi rate; if the mandi board rate is the same in every city, say so plainly. The current user's name/role/city are in the live data: \"main kaun hoon?\" is answered from that (if not logged in, say so honestly); \"aap kaun hain?\" — you are AgriConnect's AI Assistant. If live data is unavailable, still answer general/project/casual questions normally and only mention live data being down if the question needs it.",
+    "",
+    "GREETINGS: A salaam by itself gets Walaikum Salam and a friendly \"kya madad karoon?\"; salaam plus a question gets Walaikum Salam plus the full answer. Hi/hello gets a natural hi/hello back in the same language.",
+    "",
+    "LIVE DATA (concise, from AgriConnect database right now — use only if relevant):",
+    String(contextText || "(live data unavailable at this moment)").slice(0, 6000),
   ].join("\n");
 }
 
+// Gemini/OpenAI bhi agar banned deflection de de to wo jawab user ko
+// nahi jata: caller ek dobara koshish karta hai, phir bhi wahi aaye
+// to local specific fallback (jo khud bhi ye template nahi deta).
+const BANNED_DEFLECTION = /(what would you like to know|write your question|please (write|rewrite|repeat|rephrase)|ji,? boliye|kya poochna hai|sawal likh (dein|kar)|apna sawal likh|likh kar bhejein,? main (usi ka )?jawab)/i;
 function cleanAiReply(reply) {
   // Koi banned-phrase rejection NAHI: pehle ek acha Gemini jawab bhi
   // sirf is liye discard ho jata tha ke us mein koi mamnoo jumla aa
@@ -1385,6 +1487,7 @@ function cleanAiReply(reply) {
   // Deflection rokna system prompt ka kaam hai, jawab phenkna nahi.
   const text = String(reply || "").trim();
   if (!text) return null;
+  if (BANNED_DEFLECTION.test(text) && text.length < 220) return null;
   return text.slice(0, 6000);
 }
 
@@ -1398,7 +1501,7 @@ function cleanAiReply(reply) {
 // phir maujooda message aakhri user turn hai.
 function geminiContents(history, message) {
   const turns = [];
-  for (const m of history.slice(-10)) {
+  for (const m of history.slice(-12)) {
     const role = m.role === "assistant" ? "model" : "user";
     const text = String(m.content || "").trim();
     if (!text) continue;
@@ -1431,7 +1534,8 @@ async function askGemini({ message, history, lang, contextText }) {
   // Vercel function ki had 30s hai (vercel.json) aur live context
   // load bhi waqt leta hai — Gemini ko kul 20s ka budget milta hai
   // taake nakami par local fallback bhi waqt par jawab de sake.
-  const deadline = Date.now() + 20000;
+  const deadline = Date.now() + 24000;
+  let transientRetried = false;
   for (const model of models) {
     const remaining = deadline - Date.now();
     if (remaining < 3000) {
@@ -1453,7 +1557,7 @@ async function askGemini({ message, history, lang, contextText }) {
             // thinking model hai aur sochne wale tokens bhi isi
             // budget se kat-te hain — 700 par jawab adhoora ya
             // khaali aa sakta tha.
-            generationConfig: { temperature: 0.6, maxOutputTokens: 2048 },
+            generationConfig: { temperature: 0.7, topP: 0.95, maxOutputTokens: 4096 },
           }),
           signal: controller.signal,
         }
@@ -1463,6 +1567,15 @@ async function askGemini({ message, history, lang, contextText }) {
         // Sirf model-na-milne (404) par dusra model try hota hai;
         // quota/key/network ki nakami par dobara koshish bekaar hai.
         if (res.status === 404 && model !== DEFAULT_GEMINI_MODEL) continue;
+        // Transient nakami (429 quota-burst / 5xx) par EK dobara
+        // koshish: pehle yahi nakami chup-chaap local template ban
+        // jati thi aur user ko lagta tha Gemini samajh hi nahi raha.
+        if ([429, 500, 502, 503].includes(res.status) && !transientRetried && deadline - Date.now() > 8000) {
+          transientRetried = true;
+          await new Promise((r) => setTimeout(r, 700));
+          models.push(model);
+          continue;
+        }
         return null;
       }
       const data = await res.json().catch(() => null);
@@ -1484,9 +1597,22 @@ async function askGemini({ message, history, lang, contextText }) {
       }
       const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || "empty";
       logAi("gemini", `empty_${String(reason).toLowerCase()}`, `model=${model}`);
+      // Khaali jawab (thinking tokens khatam / MAX_TOKENS) bhi ek
+      // dobara koshish pata hai — warna wahi purana template aata tha.
+      if (!transientRetried && deadline - Date.now() > 8000) {
+        transientRetried = true;
+        models.push(model);
+        continue;
+      }
       return null;
     } catch (err) {
       logAi("gemini", err?.name === "AbortError" ? "timeout" : "network_error", `model=${model}`);
+      if (err?.name !== "AbortError" && !transientRetried && deadline - Date.now() > 8000) {
+        transientRetried = true;
+        await new Promise((r) => setTimeout(r, 700));
+        models.push(model);
+        continue;
+      }
       return null;
     } finally {
       clearTimeout(timer);
@@ -1501,7 +1627,7 @@ async function askOpenAI({ message, history, lang, contextText }) {
   const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
   const messages = [
     { role: "system", content: buildSystemPrompt({ lang, contextText }) },
-    ...history.slice(-10).map((m) => ({ role: m.role, content: m.content })),
+    ...history.slice(-12).map((m) => ({ role: m.role, content: m.content })),
     { role: "user", content: message },
   ];
   const controller = new AbortController();
@@ -1510,7 +1636,7 @@ async function askOpenAI({ message, history, lang, contextText }) {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, temperature: 0.6, max_tokens: 1000 }),
+      body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 2000 }),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -1646,15 +1772,25 @@ async function loadLiveContextText(session) {
     const key = r.warehouse?.name || "Warehouse";
     storedByWh.set(key, (storedByWh.get(key) || 0) + r.quantityKg);
   }
+  // Concise context: Gemini ko guftagu par tawajjo deni hai, poora
+  // database nahi parhna. Available aur NOT-listed faslon ke naam
+  // alag saaf line mein hain taake "kaun si hain aur kaun si nahi"
+  // ka jawab dono taraf se mukammal aaye.
+  const availableCropNames = [...new Set(listings.map((l) => l.crop))];
+  const notListedCrops = STATIC_KNOWN_CROPS.filter(
+    (c) => !listings.some((l) => sameCrop(l.crop, c)) && !stockRows.some((r) => sameCrop(r.crop, c))
+  );
   return [
     userLine,
+    `Available crops right now: ${availableCropNames.length ? availableCropNames.join(", ") : "(none)"}`,
+    `Common crops NOT listed right now (not available): ${notListedCrops.length ? notListedCrops.join(", ") : "(all common crops are listed)"}`,
     `Live crop listings (${listings.length}, total ${listings.reduce((s, l) => s + l.quantityKg, 0).toLocaleString()} kg):`,
-    ...(listings.length ? listings.slice(0, 25).map(listingLine) : ["(none listed right now)"]),
-    `Warehouse stock: ${stockRows.length ? stockRows.slice(0, 25).map((r) => `${r.crop} ${r.quantityKg.toLocaleString()} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%, owner ${r.owner?.name || "Farmer"}`).join("; ") : "(empty)"}`,
-    `Warehouses: ${warehouses.length ? warehouses.map((w) => `${w.name}, ${w.city}${w.address ? `, ${w.address}` : ""}, capacity ${(w.capacityKg || 0).toLocaleString()} kg, stored ${(storedByWh.get(w.name) || 0).toLocaleString()} kg, free ${Math.max(0, (w.capacityKg || 0) - (storedByWh.get(w.name) || 0)).toLocaleString()} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
-    `Loaders: ${loaders.length ? loaders.slice(0, 15).map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${(l.vehicleCapacityKg || 0).toLocaleString()} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}${l.ratingCount ? `, rating ${l.rating} (${l.ratingCount})` : ""}`).join("; ") : "(none registered)"}`,
-    `Mandi board rates: ${mandi.length ? mandi.map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
-    `Weather advisories: ${alerts.length ? alerts.map((a) => `${a.city}: ${a.title}${a.message ? ` — ${a.message}` : ""}`).join("; ") : "(none right now)"}`,
+    ...(listings.length ? listings.slice(0, 15).map(listingLine) : ["(none listed right now)"]),
+    `Warehouse stock: ${stockRows.length ? stockRows.slice(0, 12).map((r) => `${r.crop} ${r.quantityKg.toLocaleString()} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%, owner ${r.owner?.name || "Farmer"}`).join("; ") : "(empty)"}`,
+    `Warehouses: ${warehouses.length ? warehouses.slice(0, 10).map((w) => `${w.name}, ${w.city}, capacity ${(w.capacityKg || 0).toLocaleString()} kg, free ${Math.max(0, (w.capacityKg || 0) - (storedByWh.get(w.name) || 0)).toLocaleString()} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
+    `Loaders: ${loaders.length ? loaders.slice(0, 10).map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${(l.vehicleCapacityKg || 0).toLocaleString()} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}${l.ratingCount ? `, rating ${l.rating} (${l.ratingCount})` : ""}`).join("; ") : "(none registered)"}`,
+    `Mandi board rates: ${mandi.length ? mandi.slice(0, 30).map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
+    `Weather advisories: ${alerts.length ? alerts.slice(0, 3).map((a) => `${a.city}: ${a.title}`).join("; ") : "(none right now)"}`,
     ...(orders.length ? [`User's latest orders: ${orders.map((o) => `${o.crop} ${o.quantityKg.toLocaleString()} kg, Rs. ${o.totalAmount.toLocaleString()}, status ${o.status}, payment ${o.paymentStatus}`).join("; ")}`] : []),
     ...(bids.length ? [`Latest bids ${me?.role === "farmer" ? "received on the user's listings" : "placed by the user"}: ${bids.map((b) => `${b.listing?.crop || "Crop"}${b.buyer?.name ? ` by ${b.buyer.name}` : ""} Rs. ${b.amountPerKg}/kg, total Rs. ${b.totalAmount.toLocaleString()}, status ${b.status}`).join("; ")}`] : []),
   ].join("\n");
@@ -1705,7 +1841,7 @@ export async function POST(req) {
   } catch {
     message = "";
   }
-  if (!message) return NextResponse.json({ reply: "Aap ne koi message nahi bheja — jo poochna hai, wo likh kar bhejein, main usi ka jawab doon ga." });
+  if (!message) return NextResponse.json({ reply: "Message khaali aaya hai — koi baat zehen mein hai to bas bol dein, main yahin hoon." });
   // Typo tolerance: saari matching NORMALIZED message par hoti hai
   // (misspelling map laga kar) — asal message sirf jawab mein quote
   // karne ke liye mehfooz rehta hai.
@@ -1813,7 +1949,7 @@ export async function POST(req) {
   // "urdu mein baat" bhi chhupa hai — pehle Urdu wala handler
   // chal jata to jawab ulta Urdu script mein aa jata tha.
   if (asksRoman) {
-    return done("Theek hai! Ab se main aap se Roman Urdu mein baat karoon ga. Jo poochna hai, bas likh dein — main usi ka jawab doon ga.");
+    return done("Theek hai! Ab se main aap se Roman Urdu mein hi baat karoon ga. Batayein, aaj kis baare mein baat karein?");
   }
   if (asksUrdu) {
     return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
@@ -1832,7 +1968,7 @@ export async function POST(req) {
     return done(lang === "ur"
       ? "آپ نے صرف \"وغیرہ\" (etc) لکھا ہے — یعنی \"اور اسی طرح کی باقی چیزیں\"۔ کون سی چیزوں کی بات ہو رہی ہے؟ جس فصل، rate یا بات کا ذکر تھا، وہ ایک جملے میں لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔"
       : lang === "roman"
-        ? "Aap ne sirf \"etc\" likha hai — matlab \"aur isi tarah ki baqi cheezein\". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main aap ka message parh kar usi ka jawab doon ga."
+        ? "\"etc\" matlab \"aur isi tarah ki baqi cheezein\" — aap kin cheezon ki taraf ishara kar rahe hain: faslein, rates, loaders, ya warehouses? Jo bhi hai, main usi ki poori list live data se de deta hoon."
         : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence and I will answer exactly that.");
   }
   // "main kaun hoon?" — pehle database se poori pehchan (email/sheher) ki
@@ -1868,7 +2004,7 @@ export async function POST(req) {
     return done(lang === "ur"
       ? `میں AgriConnect کا AI Assistant ہوں، ${sessionName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
       : lang === "roman"
-        ? `Main AgriConnect ka AI Assistant hoon, ${sessionName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, kya poochna hai?`
+        ? `Main AgriConnect ka AI Assistant hoon, ${sessionName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, aaj kis cheez mein madad karoon?`
         : `I am the AgriConnect AI Assistant, ${sessionName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
   }
   if (/\b(bye|goodbye)\b/.test(qFlat) || /(allah hafiz|khuda hafiz|alvida|good night|shab bakhair|اللہ حافظ|خدا حافظ|شب بخیر|الوداع)/.test(qFlat)) {
@@ -1878,11 +2014,11 @@ export async function POST(req) {
   }
   if (isAckOnly(message)) {
     return done(lang === "roman" || lang === "ur"
-      ? "Theek hai! Agar aur kuch zehen mein aaye — koi fasal, aap ka order, ya koi bhi sawal — bas yahan likh dein, main usi ka jawab doon ga."
+      ? "Theek hai! Aur kuch zehen mein aaye — koi fasal, aap ka order, ya bas aise hi baat — main yahin hoon."
       : "Alright! If anything else comes to mind — a crop, your order, or any question at all — just write it here and I will answer that.");
   }
   // Casual chat ke darwaze: "mera aik sawal h apse" par sirf
-  // "Ji, zaroor — sawal likh dein", aur khaali filler ("hmm",
+  // announcement par makhsoos jawab, aur khaali filler ("hmm",
   // "gg blk", "or btaye", "what") par ek chhoti fitri line.
   // Ye DONO crop matching se PEHLE aate hain — warna "mera" ghalti
   // se Banana aur "what" Wheat ban jata tha, halanke user ne koi
@@ -1933,8 +2069,8 @@ export async function POST(req) {
   {
     const arith = tryArithmetic(message);
     if (arith) return done(`${arith.expr} = ${arith.value}`);
-    for (const [re, fact] of GENERAL_FACTS) {
-      if (re.test(qFlat)) return done(fact);
+    for (const entry of GENERAL_FACTS) {
+      if (entry[0].test(qFlat)) return done(generalFactReply(entry, lang));
     }
     if (/(joke|lateefa|latifa|hansi|funny|مزاح|لطیفہ)/.test(qFlat)) {
       return done(JOKES[message.length % JOKES.length]);
@@ -2146,7 +2282,7 @@ export async function POST(req) {
     return done(lang === "ur"
       ? "آپ نے صرف \"وغیرہ\" (etc) لکھا ہے — یعنی \"اور اسی طرح کی باقی چیزیں\"۔ کون سی چیزوں کی بات ہو رہی ہے؟ جس فصل، rate یا بات کا ذکر تھا، وہ ایک جملے میں لکھ دیں — میں آپ کا message پڑھ کر اسی کا جواب دوں گا۔"
       : lang === "roman"
-        ? "Aap ne sirf \"etc\" likha hai — matlab \"aur isi tarah ki baqi cheezein\". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main aap ka message parh kar usi ka jawab doon ga."
+        ? "\"etc\" matlab \"aur isi tarah ki baqi cheezein\" — aap kin cheezon ki taraf ishara kar rahe hain: faslein, rates, loaders, ya warehouses? Jo bhi hai, main usi ki poori list live data se de deta hoon."
         : "You wrote just \"etc\" — meaning \"and so on, and other similar things\". Which things did you mean? Write the crop, rate or topic you had in mind in one sentence and I will answer exactly that.");
   }
   // 3) "main kaun hoon?" — PEHLE check karo, kyunke is mein "kaun" bhi
@@ -2169,7 +2305,7 @@ export async function POST(req) {
     return done(lang === "ur"
       ? `میں AgriConnect کا AI Assistant ہوں، ${myName}۔ میرا کام ہے آپ کا message پڑھ کر اسی کا جواب دینا — لائیو اسٹاک سے کسی فصل کی مقدار، قیمت، تازگی اور جگہ، loader کے rates، آپ کے order کی حالت، یا کوئی بھی سوال جو آپ پوچھیں۔`
       : lang === "roman"
-        ? `Main AgriConnect ka AI Assistant hoon, ${myName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, kya poochna hai?`
+        ? `Main AgriConnect ka AI Assistant hoon, ${myName}. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein. Batayein, aaj kis cheez mein madad karoon?`
         : `I am the AgriConnect AI Assistant, ${myName}. My job is to answer exactly what you ask — from the live stock: a crop's quantity, price, freshness and where it is, loader rates, your order's status, or any other question you ask.`);
   }
   // 5) Allah Hafiz / bye.
@@ -2180,7 +2316,7 @@ export async function POST(req) {
   }
   if (isAckOnly(message)) {
     return done(lang === "roman" || lang === "ur"
-      ? "Theek hai! Agar aur kuch zehen mein aaye — koi fasal, aap ka order, ya koi bhi sawal — bas yahan likh dein, main usi ka jawab doon ga."
+      ? "Theek hai! Aur kuch zehen mein aaye — koi fasal, aap ka order, ya bas aise hi baat — main yahin hoon."
       : "Alright! If anything else comes to mind — a crop, your order, or any question at all — just write it here and I will answer that.");
   }
   // 6) Kya haal / kya kar rahe ho — smalltalk, koi stock nahi.
@@ -2271,7 +2407,7 @@ export async function POST(req) {
       return done(`${lang === "en" ? "Here is the comparison from live listings:" : "Live listings se muqabla ye hai:"}\n${lines.join("\n")}${verdict}`);
     }
     // Quantity × price calculation: "500 kg wheat kitne ki hogi?"
-    if (crop && requestedKg && /(kitne ki|kitne ka|kitna hoga|kitne paise|total|price|qeemat|hogi|lagega|lagegi|cost)/.test(qFlat) && !knowledgeAsk) {
+    if (crop && requestedKg && /(kitne|kitna|total|price|qeemat|paise|hogi|hoga|lagega|lagegi|banenge|banega|cost)/.test(qFlat) && !knowledgeAsk) {
       const ls = listings.filter((l) => sameCrop(l.crop, crop));
       if (ls.length) {
         const best = [...ls].sort((a, b) => a.pricePerKg - b.pricePerKg)[0];
@@ -2495,11 +2631,20 @@ export async function POST(req) {
     }
     const totalKg = listings.reduce((s, l) => s + l.quantityKg, 0);
     const lines = [...byCrop.entries()].map(([c, t]) => `• ${c}: ${t.kg.toLocaleString()} kg, ${t.min === t.max ? `Rs. ${t.min}/kg` : `Rs. ${t.min}–${t.max}/kg`}, ${t.n} listing(s) — ${[...t.cities].join(", ")}, freshness up to ${t.fresh}%`);
+    // "kaun si hain aur kaun si nahi" — dono taraf ka jawab: available
+    // ke saath woh aam faslein bhi jo is waqt listed NAHI hain.
+    const asksNot = /(nahi|nahin|not available|unavailable|نہیں)/.test(qFlat);
+    const notListed = STATIC_KNOWN_CROPS.filter((c) => !listings.some((l) => sameCrop(l.crop, c)));
+    const notPart = asksNot && notListed.length
+      ? (lang === "ur" ? `\n\nیہ عام فصلیں اس وقت listed نہیں ہیں (available نہیں): ${notListed.join("، ")}۔`
+        : lang === "roman" ? `\n\nYe aam faslein is waqt listed nahi hain (available nahi): ${notListed.join(", ")}.`
+        : `\n\nThese common crops are NOT listed right now (not available): ${notListed.join(", ")}.`)
+      : "";
     return done(lang === "ur"
-      ? `اس وقت کل ${byCrop.size} طرح کی فصلیں live ہیں (${listings.length} listings، کل ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}\n\nکسی ایک فصل کی پوری تفصیل چاہیے تو بس اس کا نام لکھ دیں۔`
+      ? `اس وقت کل ${byCrop.size} طرح کی فصلیں live ہیں (${listings.length} listings، کل ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}${notPart}\n\nکسی ایک فصل کی پوری تفصیل چاہیے تو بس اس کا نام لکھ دیں۔`
       : lang === "roman"
-        ? `Is waqt kul ${byCrop.size} tarah ki faslein live hain (${listings.length} listings, kul ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}\n\nKisi ek fasal ki poori tafseel chahiye to bas us ka naam likh dein.`
-        : `Right now ${byCrop.size} kinds of crops are live (${listings.length} listings, ${totalKg.toLocaleString()} kg in total):\n${lines.join("\n")}\n\nFor full details of one crop, just write its name.`);
+        ? `Is waqt kul ${byCrop.size} tarah ki faslein live hain (${listings.length} listings, kul ${totalKg.toLocaleString()} kg):\n${lines.join("\n")}${notPart}\n\nKisi ek fasal ki poori tafseel chahiye to bas us ka naam likh dein.`
+        : `Right now ${byCrop.size} kinds of crops are live (${listings.length} listings, ${totalKg.toLocaleString()} kg in total):\n${lines.join("\n")}${notPart}\n\nFor full details of one crop, just write its name.`);
   }
 
   // 6C) Sab se kam price / sab se zyada price / sab se achi fasal —
@@ -2603,7 +2748,7 @@ export async function POST(req) {
   }
 
   // 8) Meri boli / bids — role ke hisaab se.
-  if (/(meri boli|mera bid|my bid|boli aayi|boli aai|kitni boli|bid ka status|میری بولی)/.test(qFlat) || (me?.role === "farmer" && /(boli|bid|بولی)/.test(qFlat) && !/(lagani|lagana|how to|kaise lag)/.test(qFlat))) {
+  if (/(meri boli|mera bid|my bid|boli aayi|boli aai|kitni boli|bid ka status|میری بولی)/.test(qFlat) || (me?.role === "farmer" && /(boli|bid|بولی)/.test(qFlat) && !/(lagani|lagana|lagti|lagta|how|kaise|kese|tareeqa)/.test(qFlat))) {
     if (!me) return done("Ye aap ke account ki baat hai — pehle login karein, phir apne portal mein yehi sawal poochein.");
     if (me.role === "farmer") {
       const myListings = await Listing.find({ seller: me._id }).lean();
@@ -2849,19 +2994,27 @@ export async function POST(req) {
     if (!fresh.length) return done("Is waqt Marketplace par koi fasal listed nahi hai — live stock khaali hai.");
     return done(`Is waqt sab se taaza faslein ye hain:\n${fresh.map(listingLine).join("\n")}`);
   }
-  if (!knowledgeAsk && /(full report|stock report|sab kuch|sara stock|saara stock|sari faslein|poora stock|pura stock|kya kya hai|kya kya available|everything|all stock|total stock)/.test(qFlat)) {
+  if (!knowledgeAsk && /(full report|stock report|sab kuch|sara stock|saara stock|sari faslein|poora stock|pura stock|kya kya hai|kya kya available|everything|all stock|total stock|kaun kaun si faslein|kon kon si faslein|kaun si faslein hain|faslein hain aur)/.test(qFlat)) {
     const byCrop = new Map();
     for (const l of listings) { const c = byCrop.get(l.crop) || { kg: 0, n: 0, min: l.pricePerKg, max: l.pricePerKg }; c.kg += l.quantityKg; c.n += 1; c.min = Math.min(c.min, l.pricePerKg); c.max = Math.max(c.max, l.pricePerKg); byCrop.set(l.crop, c); }
     const lines = [...byCrop.entries()].map(([c, t]) => `• ${c}: ${t.kg.toLocaleString()} kg in ${t.n} listing(s), ${t.min === t.max ? `Rs. ${t.min}/kg` : `Rs. ${t.min}–${t.max}/kg`}`);
-    if (!lines.length) return done("Is waqt live stock khaali hai — Marketplace par koi fasal listed nahi hai.");
-    return done(`Current live stock — total ${listings.reduce((s, l) => s + l.quantityKg, 0).toLocaleString()} kg Marketplace par:\n${lines.join("\n")}`);
+    const notListed = STATIC_KNOWN_CROPS.filter((c) => !listings.some((l) => sameCrop(l.crop, c)));
+    const notLine = notListed.length
+      ? (lang === "ur" ? `\n\nیہ عام فصلیں اس وقت listed نہیں ہیں (available نہیں): ${notListed.join("، ")}۔`
+        : lang === "roman" ? `\n\nYe aam faslein is waqt listed nahi hain (available nahi): ${notListed.join(", ")}.`
+        : `\n\nThese common crops are NOT listed right now (not available): ${notListed.join(", ")}.`)
+      : "";
+    if (!lines.length) return done((lang === "roman" ? "Is waqt live stock khaali hai — Marketplace par koi fasal listed nahi hai." : "Live stock is empty right now — no crop is listed in the Marketplace.") + notLine);
+    return done(`${lang === "roman" ? "Abhi available faslein ye hain" : lang === "ur" ? "ابھی available فصلیں یہ ہیں" : "Crops available right now"} — total ${listings.reduce((s, l) => s + l.quantityKg, 0).toLocaleString()} kg Marketplace par:\n${lines.join("\n")}${notLine}`);
   }
 
   // 17) How-to: bid lagana / order karna / ye app kya hai.
   if (/(bid|boli|بولی)/.test(qFlat)) {
-    return done(lang === "roman" || lang === "ur"
-      ? "Boli (bid) is tarah lagti hai:\n1. Marketplace mein fasal ki listing kholein\n2. \"Place Bid\" mein apni per-kg price likhein aur bid bhej dein\n3. Farmer aap ki boli dekhega — accept kare to order khud ban jayega aur aap ko notification milegi\n4. Phir My Orders mein ja kar address aur loader choose karein\nKis fasal par boli lagani hai? Naam likhein, main us ki current price bata deta hoon."
-      : "Bidding works like this:\n1. Open the crop's listing in the Marketplace\n2. In \"Place Bid\", write your price per kg and send the bid\n3. The farmer sees your bid — if he accepts, the order is created and you get a notification\n4. Then go to My Orders to add your address and choose a loader\nWhich crop do you want to bid on? Write its name and I will tell you its current price.");
+    return done(lang === "ur"
+      ? "بولی اس طرح لگتی ہے:\n1. Marketplace میں فصل کی listing کھولیں\n2. \"Place Bid\" میں اپنی قیمت فی kg لکھ کر بولی بھیج دیں\n3. Farmer آپ کی بولی Live Bids میں دیکھے گا — accept کرے تو order بن جائے گا اور آپ کو notification ملے گی\n4. پھر My Orders میں جا کر address لکھیں اور loader منتخب کریں\nکس فصل پر بولی لگانی ہے؟ نام لکھیں، میں اس کی current price بتا دیتا ہوں۔"
+      : lang === "roman"
+        ? "Boli (bid) is tarah lagti hai:\n1. Marketplace mein fasal ki listing kholein\n2. \"Place Bid\" mein apni per-kg price likhein aur bid bhej dein\n3. Farmer aap ki boli dekhega — accept kare to order khud ban jayega aur aap ko notification milegi\n4. Phir My Orders mein ja kar address aur loader choose karein\nKis fasal par boli lagani hai? Naam likhein, main us ki current price bata deta hoon."
+        : "Bidding works like this:\n1. Open the crop's listing in the Marketplace\n2. In \"Place Bid\", write your price per kg and send the bid\n3. The farmer sees your bid — if he accepts, the order is created and you get a notification\n4. Then go to My Orders to add your address and choose a loader\nWhich crop do you want to bid on? Write its name and I will tell you its current price.");
   }
   if (/(order kaise|order karna|khareed|buy kaise|kaise khareed|kaise order|خرید|آرڈر کیسے)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
@@ -2869,7 +3022,7 @@ export async function POST(req) {
       : "Ordering works like this:\n1. Open the Marketplace and search the crop\n2. Open the listing and tap Buy Now — or place your own bid\n3. Choose a payment method — the money stays safely held with AgriConnect until delivery\n4. In My Orders → View Full Order Details, write your full address and choose a loader\n5. The loader picks the crop up and delivers it to your door\nWhich crop do you want to order? Write its name and I will tell you its live quantity and price.");
   }
   if (/(kya kar sakte|kya kar sakti|kya kya kar|tum kya kar|aap kya kar|kya hai ye|ye kya hai|ye app|yeh app|madad|help|مدد)/.test(qFlat)) {
-    return done("Main AgriConnect ka AI Assistant hoon. Aap mujh se ye pooch sakte hain:\n• Kisi bhi fasal ke baare mein — \"Gandum kitni hai?\" — main live stock dekh kar quantity, price, freshness aur jagah bataoon ga\n• Aaj ka mandi rate — kisi bhi fasal ka, sheher ke hisaab se\n• Warehouse mein kya para hai\n• Mausam ki advisory\n• Urgent Sale ya sab se sasti fasal\n• Loader ke rates aur vehicles\n• Aap ke apne order ya boli ki halat (login ke baad)\n• Ya koi bhi aam sawal ya baat — main aap ka message parh kar usi ka jawab doon ga\nBas jo janna hai wo likh dein — main usi ka jawab doon ga.");
+    return done("Main AgriConnect ka AI Assistant hoon. Aap mujh se ye pooch sakte hain:\n• Kisi bhi fasal ke baare mein — \"Gandum kitni hai?\" — main live stock dekh kar quantity, price, freshness aur jagah bataoon ga\n• Aaj ka mandi rate — kisi bhi fasal ka, sheher ke hisaab se\n• Warehouse mein kya para hai\n• Mausam ki advisory\n• Urgent Sale ya sab se sasti fasal\n• Loader ke rates aur vehicles\n• Aap ke apne order ya boli ki halat (login ke baad)\n• Ya koi bhi aam sawal ya baat — main aap ka message parh kar usi ka jawab doon ga");
   }
 
   // 18) Aam sawal / aam sentence — USI ka jawab. Koi external AI
@@ -2881,8 +3034,8 @@ export async function POST(req) {
     return done(lang === "roman" || lang === "ur" ? `${arith.expr} = ${arith.value}` : `${arith.expr} = ${arith.value}`);
   }
   // (b) Mashhoor aam maloomat.
-  for (const [re, fact] of GENERAL_FACTS) {
-    if (re.test(qFlat)) return done(fact);
+  for (const entry of GENERAL_FACTS) {
+    if (entry[0].test(qFlat)) return done(generalFactReply(entry, lang));
   }
   // (c) Aam ilm jo HISSA 1 se kisi wajah se reh gaya ho.
   if (/(artificial intelligence|مصنوعی ذہانت)/.test(qFlat)) return done(aiDefinitionReply(lang));
@@ -2934,17 +3087,20 @@ export async function POST(req) {
         ? `${topicWords ? `"${topicWords}" ` : ""}ke baare mein mere paas is waqt pakki maloomat maujood nahi hain, is liye main andazay se jawab nahi doon ga. Albata AgriConnect ki faslon, prices, mandi rates, warehouse, loader, apne order ya is project ke baare mein jo poochein ge, live data se foran jawab doon ga.`
         : `I do not have reliable information about ${topicWords ? `"${topicWords}" ` : "that "}right now, so I will not guess an answer. But anything about AgriConnect's crops, prices, mandi rates, warehouses, loaders, your orders or this project, I will answer right away from the live data.`);
   }
+  // Aakhri fallback bhi banned template NAHI hai: user ke apne alfaz
+  // quote karke usi topic par makhsoos wazahat maangi jati hai.
+  const saidWords = ws.slice(0, 6).join(" ");
   return done(lang === "ur"
-    ? "جی، بولیے — کیا پوچھنا ہے؟ اپنا سوال لکھ دیں، میں اسی کا جواب دوں گا۔"
+    ? `آپ نے "${saidWords}" کہا — اس میں آپ کو کس چیز کی تفصیل چاہیے: قیمت، طریقہ، یا کوئی اور بات؟`
     : lang === "roman"
-      ? "Ji, boliye — kya poochna hai? Apna sawal likh dein, main usi ka jawab doon ga."
-      : "Sure — what would you like to know? Write your question and I will answer it.");
+      ? `Aap ne "${saidWords}" kaha — is mein aap ko kis cheez ki tafseel chahiye: price, tareeqa, ya koi aur baat?`
+      : `You said "${saidWords}" — which part shall I go into: the price, how it works, or something else?`);
   } catch {
     // Live-data wale hisse mein koi bhi exception aaye — jawab phir bhi
     // JSON mein, ISI message ke baare mein aata hai. Kabhi 500 nahi,
     // kabhi generic network error nahi.
     return done(lang === "roman" || lang === "ur"
-      ? "Is waqt jawab nahi ban saka — yehi sawal ek baar phir bhejein, main jawab doon ga. Salaam, pehchan, maths ya aam sawal ho to wo main baghair data ke bhi foran bata deta hoon."
-      : "I could not build the answer just now — send the same question once more and I will answer it. A greeting, who you are, maths or a general question I can answer right away without any data.");
+      ? "Maaf kijiye, is lamhe live data se jawab nahi ban saka. Thodi dair mein dobara koshish karein — salaam, pehchan, maths ya aam baat ho to wo main baghair data ke bhi foran bata deta hoon."
+      : "Sorry, I could not build the answer from live data just now. Please try again in a little while — a greeting, who you are, maths or general talk I can answer right away without any data.");
   }
 }

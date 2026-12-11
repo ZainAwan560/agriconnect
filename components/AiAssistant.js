@@ -38,9 +38,9 @@ const CHIPS = {
 
 const WELCOME = {
   farmer:
-    "Assalam-o-Alaikum! Main aap ka AI Assistant hoon — aap ke farm business ke liye. Jo poochna hai, bas likh dein: “Meri boli kitni aayi?”, “Meri kamai kitni hai?”, “Mera order kahan hai?”, aaj ka mandi rate, ya warehouse ki halat — main live data dekh kar sirf usi cheez ka jawab doon ga jo aap poochhen ge.",
+    "Assalam-o-Alaikum! Main aap ka AI Assistant hoon — aap ke farm business ke liye. Boli, kamai, order, mandi rate ya warehouse ki halat, jo bhi zehen mein hai bol dein — main live data dekh kar usi ka jawab deta hoon.",
   buyer:
-    "Assalam-o-Alaikum! I am your AI Assistant. Write anything — about a crop, your order, or any question at all — and I will answer exactly that. For crops I check the live stock first: whether it is available, how much, the price, and where it is.",
+    "Assalam-o-Alaikum! I am your AI Assistant. Talk to me about a crop, your order, or anything at all — for crops I check the live stock first: whether it is available, how much, the price, and where it is.",
 };
 
 const SUBTITLE = {
@@ -73,23 +73,22 @@ export default function AiAssistant({ audience = "buyer" }) {
   // hai; ye sirf aakhri hifazat hai.)
   function localFallback(q) {
     const t = q.toLowerCase().trim();
-    // Casual chat: "mera aik sawal h apse" par sirf "Ji, zaroor —
-    // sawal likh dein", aur khaali filler ("hmm", "gg blk",
-    // "or btaye", "what") par ek chhoti fitri line. Koi template
-    // nahi, koi fasal invent nahi hoti.
+    // BANNED deflection yahan bhi nahi (generic write-your-question):
+    // kya poochna hai" kabhi jawab nahi banta. Announcement/filler par
+    // makhsoos, fitri baat — topic ki taraf ishara karke.
     if (/(mera (aik|ek) sawal|aik sawal|ek sawal|i have a question|one question)/.test(t) && !/(kitna|kitne|kitni|kahan|kab|price|rate|chahiye|stock|order)/.test(t)) {
-      return "Ji, zaroor — apna sawal likh dein, main jawab doon ga.";
+      return "Ji zaroor, main sun raha hoon — kis baare mein hai aap ka sawal? Fasal, order, ya koi aur baat?";
     }
     const vagueWords = new Set(["hmm", "hm", "hmmm", "umm", "um", "uh", "huh", "gg", "blk", "or", "aur", "btaye", "bataein", "bataiye", "boliye", "bolo", "what"]);
     const vws = t.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
     if (vws.length > 0 && vws.length <= 3 && vws.every((w) => vagueWords.has(w))) {
-      return "Ji, boliye — kya poochna hai?";
+      return "Hmm, main yahin hoon — pichli baat par aur bataoon ya koi nayi baat hai zehen mein?";
     }
     if (/^(assalam|salam|salaam|hello|hi|hey|aoa)\b/.test(t)) {
-      return "Walaikum Salam! Main AgriConnect ka AI Assistant hoon. Jo bhi poochna hai, bas likh dein — main aap ka message parh kar usi ka jawab doon ga.";
+      return "Walaikum Salam! Main AgriConnect ka AI Assistant hoon — batayein, aaj kis cheez mein madad karoon?";
     }
     if (/^etc\.?$/.test(t) || t === "وغیرہ") {
-      return 'Aap ne sirf "etc" likha hai — matlab "aur isi tarah ki baqi cheezein". Kin cheezon ki baat ho rahi hai? Jis fasal, rate ya baat ka zikr tha, wo ek jumle mein likh dein — main usi ka jawab doon ga.';
+      return '"etc" matlab "aur isi tarah ki baqi cheezein" — aap kin cheezon ki taraf ishara kar rahe hain: faslein, rates, loaders, ya warehouses?';
     }
     if (/(aap kaun|tum kaun|who are you|aap ka naam|tumhara naam)/.test(t)) {
       return "Main AgriConnect ka AI Assistant hoon. Mera kaam hai aap ka message parh kar usi ka jawab dena — live stock se kisi fasal ki quantity, price, freshness aur jagah, loader ke rates, aap ke order ki halat, ya koi bhi sawal jo aap poochein.";
@@ -136,10 +135,10 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (/(how are you|kya haal|kaise ho|کیسے ہو)/.test(t)) {
       return "Main bilkul theek hoon, shukria! Aap batayein, main aap ki kya madad karoon?";
     }
-    const looksQ = q.includes("?") || /^(kya|kitn|kahan|kab|kyun|kaise|kaun|what|why|when|where|which|who|how|batao)\b/i.test(q.trim());
-    return looksQ
-      ? "Is sawal ka live jawab is lamhe server se nahi aa saka — yehi sawal ek baar phir bhejein, main usi ka jawab doon ga."
-      : "Ji, boliye — kya poochna hai? Apna sawal likh dein, main jawab doon ga.";
+    // Aakhri fallback: user ke apne alfaz par makhsoos wazahat —
+    // generic deflection template bilkul banned hai.
+    const said = q.trim().split(/\s+/).slice(0, 6).join(" ");
+    return `Aap ne "${said}" kaha — is mein aap ko kis cheez ki tafseel chahiye: price, tareeqa, ya koi aur baat? Server se live jawab is lamhe nahi aa saka, is liye main andazay se number nahi doon ga.`;
   }
 
   function newConversation() {
