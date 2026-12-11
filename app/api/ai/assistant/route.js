@@ -1467,7 +1467,11 @@ function buildSystemPrompt({ lang, contextText }) {
     "",
     "PROJECT FACTS (use when the project is asked about, explain simply if asked for easy words): Farmers list crops (quantity kg, price per kg, city, freshness %) in the Marketplace. Buyers Buy Now or place bids; many buyers can bid on one crop and the farmer chooses whom to sell to by accepting one bid — so \"bid kese lagti hai\" means: open the crop listing in Marketplace, enter your price per kg in Place Bid, send it; the farmer sees it in Live Bids and accepts or rejects; acceptance creates the order. Urgent Sale is for spoiling crops, with an optional auto-accept price that turns a bid at/above it into an order automatically. Payment is escrow: buyer chooses JazzCash/Easypaisa/Bank Transfer/Card/Cash on Delivery, money stays HELD with AgriConnect until delivery is confirmed, then RELEASED to the farmer; failed delivery is refunded. Loaders set their own vehicle, capacity and rate per kg, accept delivery jobs/requests, pick up from the farm or the warehouse where the crop is stored, deliver to the buyer's address, report live location and delivery proof. Warehouse Managers add warehouses and approve/reject booking requests; approved crops enter warehouse stock. Connected users (buyer/farmer/loader/warehouse) chat WhatsApp-style. Admin manages users, warehouses, mandi rates, weather advisories and complaints, hidden from the public site. Registration: choose a role (Farmer/Buyer/Loader/Warehouse Manager), then log in. No commission is deducted from the farmer's crop price; loader transport is separate at the loader's rate.",
     "",
-    "LIVE DATA RULES (only when relevant): For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below — never invent a price, quantity, rate, name or status. If the user asks which crops ARE available and which are NOT (\"abhi kaun kaun si faslein hain aur kaun si nahi\"), list BOTH: the available ones from live listings (quantity, price, city) AND the common crops from the 'not listed right now' line in the live data, clearly saying those are not listed/available right now. For cheapest/most expensive/best, lead with the single crop asked and the reason (price/freshness). For any quantity/money calculation ALWAYS show the arithmetic with live price, e.g. 500 kg gehu (Wheat) at Rs. 34/kg = 500 x 34 = Rs. 17,000, and say whether that quantity is available; loader transport is extra. A listing price is NOT a mandi rate; if the mandi board rate is the same in every city, say so plainly. The current user's name/role/city are in the live data: \"main kaun hoon?\" is answered from that (if not logged in, say so honestly); \"aap kaun hain?\" — you are AgriConnect's AI Assistant. If live data is unavailable, still answer general/project/casual questions normally and only mention live data being down if the question needs it.",
+    "LIVE DATA RULES (only when relevant): For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below — never invent a price, quantity, rate, name or status. If the user asks which crops ARE available and which are NOT (\"abhi kaun kaun si faslein hain aur kaun si nahi\"), list BOTH: the available ones from live listings (quantity, price, city) AND the common crops from the 'not listed right now' line in the live data, clearly saying those are not listed/available right now. For any quantity/money calculation ALWAYS show the arithmetic with live price, e.g. 500 kg gehu (Wheat) at Rs. 34/kg = 500 x 34 = Rs. 17,000, and say whether that quantity is available; loader transport is extra. The current user's name/role/city are in the live data: \"main kaun hoon?\" is answered from that (if not logged in, say so honestly); \"aap kaun hain?\" — you are AgriConnect's AI Assistant. If live data is unavailable, still answer general/project/casual questions normally and only mention live data being down if the question needs it.",
+    "",
+    "BEST CROP RULE: \"acha wala maal konsa hai\", \"acha wala maal konsa hai q\" (a trailing \"q\"/\"kyun\" means WHY — so always give the reason), \"sab se achi fasal konsi hai\", \"best crop\", \"taaza maal konsa hai\" and similar are BEST-crop questions, never list questions. You MUST explicitly NAME the single best crop first and say WHY it is the best — its freshness % and its exact listing price (plus quantity/city if helpful) — using the 'Best crop right now' line in the live data. This holds EVEN IF ONLY ONE crop is live: then that one crop IS the best/acha wala maal, so say so plainly (for example: \"Is waqt sirf Wheat hi live hai, is liye acha wala maal bhi yahi hai — freshness 96% hai aur price Rs. 34/kg hai\"). NEVER deflect a best-crop question into a generic list of all crops, \"ye faslein available hain, jo pasand aaye le lein\", or asking the user to choose — pick the best one yourself and justify it. Same for cheapest/most expensive: lead with the single crop and the reason (price/freshness).",
+    "",
+    "PRICE ACCURACY RULE: A crop with ONE listing (or several listings all at the SAME price) has ONE exact price — state it exactly, for example \"Wheat Rs. 34/kg\". NEVER turn a single price into a range (never \"Rs. 34-38/kg\" when the only Wheat listing is Rs. 34/kg), and never blend a listing price and a mandi rate into one range. A price range is allowed ONLY when multiple live listings of the same crop truly have different prices, and then say the listings differ. A listing price is NOT a mandi rate: state a mandi rate ONLY from the 'Mandi board rates' line in the live data and label its source (\"mandi board rate\"); if that line has no rate for the crop/city asked, say plainly that no mandi rate for it is on the live mandi board right now instead of guessing or substituting the listing price. If the mandi board rate is the same in every city, say so plainly.",
     "",
     "GREETINGS: A salaam by itself gets Walaikum Salam and a friendly \"kya madad karoon?\"; salaam plus a question gets Walaikum Salam plus the full answer. Hi/hello gets a natural hi/hello back in the same language.",
     "",
@@ -1678,6 +1682,17 @@ async function askAi(args) {
   return null;
 }
 
+// Ek fasal ki listing price ka label: EK listing (ya sab listings
+// EK hi price par) ho to price EXACT hai — "Rs. 34/kg", kabhi
+// "Rs. 34–34/kg" ya andazay wali range nahi. Range sirf tab jab
+// usi fasal ki live listings ki price asal mein mukhtalif ho.
+function listingPriceLabel(ls) {
+  const prices = ls.map((l) => l.pricePerKg);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return min === max ? `Rs. ${min}/kg` : `Rs. ${min}–${max}/kg`;
+}
+
 // Gemini/OpenAI ko bhejne wala LIVE context: har message par
 // database se taaza parha jata hai — listings (price, quantity,
 // freshness, sheher, farmer, warehouse, urgent + auto-accept),
@@ -1780,16 +1795,36 @@ async function loadLiveContextText(session) {
   const notListedCrops = STATIC_KNOWN_CROPS.filter(
     (c) => !listings.some((l) => sameCrop(l.crop, c)) && !stockRows.some((r) => sameCrop(r.crop, c))
   );
+  // Server ke hisaab kiye hue FACTS, taake Gemini ko best/price khud
+  // andaza na lagana pare: best = sab se zyada freshness (phir sab
+  // se zyada quantity) — bilkul wahi tareeqa jo local fallback ka
+  // hai. Sirf EK fasal live ho to bhi best wahi hai, aur context
+  // ye wazeh kehta hai taake jawab generic list par na tal jaye.
+  // Har fasal ki price exact hai; range sirf tab jab us fasal ki
+  // listings ki price asal mein mukhtalif ho.
+  const bestListing = listings.length
+    ? [...listings].sort((a, b) => (b.freshness - a.freshness) || (b.quantityKg - a.quantityKg))[0]
+    : null;
+  const bestLine = bestListing
+    ? `Best crop right now (acha wala maal — highest freshness, then quantity): ${bestListing.crop} — freshness ${bestListing.freshness}%, exact listing price Rs. ${bestListing.pricePerKg}/kg, ${bestListing.quantityKg.toLocaleString()} kg, ${bestListing.city}${availableCropNames.length === 1 ? `. Only ONE crop (${bestListing.crop}) is live right now, so it is also the best/acha wala maal — name it as the best with this reason, never reply with just a generic list` : ""}`
+    : "Best crop right now: (no crop is live right now)";
+  const priceByCrop = availableCropNames.map((c) => {
+    const ls = listings.filter((l) => sameCrop(l.crop, c));
+    const prices = [...new Set(ls.map((l) => l.pricePerKg))];
+    return `${c}: ${listingPriceLabel(ls)} (${ls.length} listing${ls.length === 1 ? "" : "s"}${prices.length > 1 ? ", listings truly differ in price" : ", exact price — not a range"})`;
+  });
   return [
     userLine,
     `Available crops right now: ${availableCropNames.length ? availableCropNames.join(", ") : "(none)"}`,
     `Common crops NOT listed right now (not available): ${notListedCrops.length ? notListedCrops.join(", ") : "(all common crops are listed)"}`,
+    bestLine,
+    `Listing price per crop (source: live Marketplace listings; NOT mandi rates): ${priceByCrop.length ? priceByCrop.join("; ") : "(none)"}`,
     `Live crop listings (${listings.length}, total ${listings.reduce((s, l) => s + l.quantityKg, 0).toLocaleString()} kg):`,
     ...(listings.length ? listings.slice(0, 15).map(listingLine) : ["(none listed right now)"]),
     `Warehouse stock: ${stockRows.length ? stockRows.slice(0, 12).map((r) => `${r.crop} ${r.quantityKg.toLocaleString()} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%, owner ${r.owner?.name || "Farmer"}`).join("; ") : "(empty)"}`,
     `Warehouses: ${warehouses.length ? warehouses.slice(0, 10).map((w) => `${w.name}, ${w.city}, capacity ${(w.capacityKg || 0).toLocaleString()} kg, free ${Math.max(0, (w.capacityKg || 0) - (storedByWh.get(w.name) || 0)).toLocaleString()} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
     `Loaders: ${loaders.length ? loaders.slice(0, 10).map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${(l.vehicleCapacityKg || 0).toLocaleString()} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}${l.ratingCount ? `, rating ${l.rating} (${l.ratingCount})` : ""}`).join("; ") : "(none registered)"}`,
-    `Mandi board rates: ${mandi.length ? mandi.slice(0, 30).map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
+    `Mandi board rates (source: live mandi board in the database — the ONLY source for a mandi rate; listing prices above are NOT mandi rates): ${mandi.length ? mandi.slice(0, 30).map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty — no mandi rate exists right now; do not state one)"}`,
     `Weather advisories: ${alerts.length ? alerts.slice(0, 3).map((a) => `${a.city}: ${a.title}`).join("; ") : "(none right now)"}`,
     ...(orders.length ? [`User's latest orders: ${orders.map((o) => `${o.crop} ${o.quantityKg.toLocaleString()} kg, Rs. ${o.totalAmount.toLocaleString()}, status ${o.status}, payment ${o.paymentStatus}`).join("; ")}`] : []),
     ...(bids.length ? [`Latest bids ${me?.role === "farmer" ? "received on the user's listings" : "placed by the user"}: ${bids.map((b) => `${b.listing?.crop || "Crop"}${b.buyer?.name ? ` by ${b.buyer.name}` : ""} Rs. ${b.amountPerKg}/kg, total Rs. ${b.totalAmount.toLocaleString()}, status ${b.status}`).join("; ")}`] : []),
@@ -1803,7 +1838,7 @@ async function loadLiveContextText(session) {
  * message upar GEMINI FIRST hisse se pehle hi ja chuka hota hai. */
 function isStructuredLiveIntent(qFlat) {
   return /(mandi|bhaao|bhao)/.test(qFlat)
-    || /(cheapest|sasta|sasti|mehnga|mehngi|expensive|sab se kam price|sab se zyada price|best crop|sab se achi fasal|taaza maal|freshness kitni)/.test(qFlat)
+    || /(cheapest|sasta|sasti|mehnga|mehngi|expensive|sab se kam price|sab se zyada price|best crop|sab se achi fasal|taaza maal|freshness kitni|acha wala maal|achha wala maal|achi wali fasal|behtareen|sab se acha|sab se achha)/.test(qFlat)
     || /(kitni faslein|kitne crops|kon kon si crop|kaun kaun si fasal|faslein hain|maal para|stock kitna|kitna stock)/.test(qFlat)
     || /(mera order|my order|order kahan|meri boli|my bid|boli aayi|kitni boli)/.test(qFlat)
     || /(loader ka rate|loaders available|kon kon se loader|warehouse mein kya|godam mein kya|warehouse.*(rate|jagah khaali|free space)|kitne warehouse|kon kon se warehouse)/.test(qFlat)
@@ -2609,7 +2644,7 @@ export async function POST(req) {
     && !/(mera|meri|my)\s+(naam|name)/.test(qFlat);
   if (!knowledgeAsk && !crop && (namesOnlyAsk || /(fasal|fasl|crop|crops|listing|maal)/.test(qFlat))
     && (namesOnlyAsk || /(kaun|kon|kitne|kitni|kitna|list|batao|bata|dikhao|hai|hain|available|abhi|saari|sari|sab|which|what|show|konsi|konsa|kaunsi|para|pari)/.test(qFlat))
-    && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|achi fasal|achhi fasal|acha crop|sab se achi|sab se achhi)/.test(qFlat)) {
+    && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|achi fasal|achhi fasal|acha crop|sab se achi|sab se achhi|sab se acha|sab se achha|acha wala|achha wala|achi wali|achhi wali|taaza maal|fresh)/.test(qFlat)) {
     if (!listings.length) return done(lang === "ur"
       ? "اس وقت کوئی فصل live نہیں ہے — Marketplace خالی ہے۔ جیسے ہی کوئی farmer فصل list کرے گا، وہ یہاں نظر آئے گی۔"
       : lang === "roman"
@@ -2666,11 +2701,20 @@ export async function POST(req) {
         : "No crop is listed on the Marketplace right now — the live stock is empty, so prices cannot be compared.");
       if (bestIntent && !cheapestIntent && !expensiveIntent) {
         const best = [...listings].sort((a, b) => (b.freshness - a.freshness) || (b.quantityKg - a.quantityKg))[0];
+        // Sirf EK fasal live ho to bhi best wahi hai — naam + wajah
+        // (freshness + exact price) lazmi, generic list kabhi nahi.
+        const onlyOneCrop = new Set(listings.map((l) => l.crop.toLowerCase())).size === 1;
         return done(lang === "ur"
-          ? `اس وقت سب سے اچھی فصل ${best.crop} ہے — کیونکہ اس کی تازگی (freshness) سب سے زیادہ ${best.freshness}% ہے۔\n${listingLine(best)}`
+          ? onlyOneCrop
+            ? `اس وقت صرف ${best.crop} ہی live ہے، اس لیے اچھا والا مال بھی یہی ہے — کیونکہ اس کی تازگی (freshness) ${best.freshness}% ہے اور قیمت Rs. ${best.pricePerKg}/kg ہے۔\n${listingLine(best)}`
+            : `اس وقت سب سے اچھی فصل ${best.crop} ہے — کیونکہ اس کی تازگی (freshness) سب سے زیادہ ${best.freshness}% ہے اور قیمت Rs. ${best.pricePerKg}/kg ہے۔\n${listingLine(best)}`
           : lang === "roman"
-            ? `Is waqt sab se achi fasal ${best.crop} hai — kyunke is ki freshness sab se zyada ${best.freshness}% hai.\n${listingLine(best)}`
-            : `The best crop right now is ${best.crop} — because its freshness is the highest at ${best.freshness}%.\n${listingLine(best)}`);
+            ? onlyOneCrop
+              ? `Is waqt sirf ${best.crop} hi live hai, is liye acha wala maal bhi yahi hai — kyunke is ki freshness ${best.freshness}% hai aur price Rs. ${best.pricePerKg}/kg hai.\n${listingLine(best)}`
+              : `Is waqt sab se achi fasal ${best.crop} hai — kyunke is ki freshness sab se zyada ${best.freshness}% hai aur price Rs. ${best.pricePerKg}/kg hai.\n${listingLine(best)}`
+            : onlyOneCrop
+              ? `Only ${best.crop} is live right now, so it is also the best crop — because its freshness is ${best.freshness}% and its price is Rs. ${best.pricePerKg}/kg.\n${listingLine(best)}`
+              : `The best crop right now is ${best.crop} — because its freshness is the highest at ${best.freshness}% and its price is Rs. ${best.pricePerKg}/kg.\n${listingLine(best)}`);
       }
       if (expensiveIntent && cheapestIntent) {
         const sorted = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg);
@@ -2803,10 +2847,10 @@ export async function POST(req) {
       const ls = listings.filter((l) => sameCrop(l.crop, crop));
       const listingLineOnly = ls.length
         ? (lang === "ur"
-            ? `\n\nنوٹ: یہ mandi rate نہیں ہے — AgriConnect پر ${crop} کی listing price اس وقت Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg ہے۔`
+            ? `\n\nنوٹ: یہ mandi rate نہیں ہے — AgriConnect پر ${crop} کی listing price اس وقت ${listingPriceLabel(ls)} ہے۔`
             : lang === "roman"
-              ? `\n\nNote: ye mandi rate NAHI hai — AgriConnect par ${crop} ki listing price is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg hai.`
-              : `\n\nNote: this is NOT a mandi rate — the listing price of ${crop} on AgriConnect right now is Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg.`)
+              ? `\n\nNote: ye mandi rate NAHI hai — AgriConnect par ${crop} ki listing price is waqt ${listingPriceLabel(ls)} hai.`
+              : `\n\nNote: this is NOT a mandi rate — the listing price of ${crop} on AgriConnect right now is ${listingPriceLabel(ls)}.`)
         : "";
       if (!mine.length) return done(lang === "ur"
         ? `${crop} کا mandi rate اس وقت live mandi board پر موجود نہیں ہے — میں نے ابھی board چیک کیا ہے، اس لیے کسی بھی شہر کا mandi rate میں اندازے سے نہیں بتاؤں گا۔${listingLineOnly}`
@@ -2815,10 +2859,10 @@ export async function POST(req) {
           : `There is no mandi rate for ${crop} on the live mandi board right now — I checked the board just now, so I will not guess a mandi rate for any city.${listingLineOnly}`);
       const marketLine = ls.length
         ? (lang === "ur"
-            ? `\n\nموازنہ کے لیے (یہ mandi rate نہیں، listing price ہے): AgriConnect Marketplace پر ${crop} اس وقت Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg میں مل رہی ہے۔`
+            ? `\n\nموازنہ کے لیے (یہ mandi rate نہیں، listing price ہے): AgriConnect Marketplace پر ${crop} اس وقت ${listingPriceLabel(ls)} میں مل رہی ہے۔`
             : lang === "roman"
-              ? `\n\nCompare karne ke liye (ye mandi rate nahi, listing price hai): AgriConnect Marketplace par ${crop} is waqt Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg mein mil rahi hai.`
-              : `\n\nFor comparison (this is a listing price, not a mandi rate): ${crop} is available on the AgriConnect Marketplace at Rs. ${Math.min(...ls.map((l) => l.pricePerKg))}–${Math.max(...ls.map((l) => l.pricePerKg))}/kg.`)
+              ? `\n\nCompare karne ke liye (ye mandi rate nahi, listing price hai): AgriConnect Marketplace par ${crop} is waqt ${listingPriceLabel(ls)} mein mil rahi hai.`
+              : `\n\nFor comparison (this is a listing price, not a mandi rate): ${crop} is available on the AgriConnect Marketplace at ${listingPriceLabel(ls)}.`)
         : (lang === "roman" || lang === "ur" ? `\nAlbata ${crop} is waqt AgriConnect Marketplace par sale ke liye list nahi hai.` : `\nNote: ${crop} is not listed for sale on the AgriConnect Marketplace right now.`);
       const rateValues = mine.map((r) => r.ratePerKg);
       const allSameRate = mine.length > 1 && rateValues.every((v) => v === rateValues[0]);
