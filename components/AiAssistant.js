@@ -48,6 +48,29 @@ const SUBTITLE = {
   buyer: "Live stock, mandi rates & your orders",
 };
 
+// Chat bubble raw plain text hai — server markdown saaf karke
+// bhejta hai, lekin yahan bhi **bold** / # heading / `code` utar
+// jata hai taake sitare kabhi screen par nazar na aayein, chahe
+// jawab purane server ya local fallback se aaya ho.
+function stripMarkdown(text) {
+  let out = String(text || "");
+  out = out.replace(/```[a-zA-Z]*\n?([\s\S]*?)```/g, "$1");
+  out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  out = out.replace(/^(\s*)[-*]\s+/gm, "$1• ");
+  out = out.replace(/\*\*\*([^*]+)\*\*\*/g, "$1");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "$1");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "$1");
+  out = out.replace(/__([^_]+)__/g, "$1");
+  out = out.replace(/~~([^~]+)~~/g, "$1");
+  out = out.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1$2");
+  out = out.replace(/`([^`]+)`/g, "$1");
+  out = out.replace(/^#{1,6}\s+/gm, "");
+  out = out.replace(/^>\s?/gm, "");
+  out = out.replace(/\*\*/g, "");
+  return out.trim();
+}
+
 export default function AiAssistant({ audience = "buyer" }) {
   const farmer = audience === "farmer";
   const [msgs, setMsgs] = useState([
@@ -57,6 +80,13 @@ export default function AiAssistant({ audience = "buyer" }) {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [asking, setAsking] = useState(false);
+  // Chipki hui zabaan (ur / en / roman): placeholder bhi usi
+  // zabaan mein dikhta hai — Urdu mode mein "اپنا سوال اردو میں
+  // لکھیں…" — taake user ko wazeh ho ke mode lag gaya hai.
+  const [langMode, setLangMode] = useState("");
+  useEffect(() => {
+    try { setLangMode(localStorage.getItem("agc-ai-lang") || ""); } catch { /* ignore */ }
+  }, []);
   const scrollRef = useRef(null);
   useEffect(() => {
     const el = scrollRef.current;
@@ -76,6 +106,15 @@ export default function AiAssistant({ audience = "buyer" }) {
     // BANNED deflection yahan bhi nahi (generic write-your-question):
     // kya poochna hai" kabhi jawab nahi banta. Announcement/filler par
     // makhsoos, fitri baat — topic ki taraf ishara karke.
+    if (/(roman( urdu)? (mein|me|mai) (baat|bat|bolo|jawab))/.test(t)) {
+      return "Theek hai! Ab se main aap se Roman Urdu mein hi baat karoon ga. Batayein, aaj kis baare mein baat karein?";
+    }
+    if (/(urdu (mein|me|mai) (baat|bat|bolo|jawab|likho)|urdu (script|language) (mein|me|mai)|talk in urdu|speak( in)? urdu|اردو میں بات|اردو میں بولو)/.test(t)) {
+      return "ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو، بس لکھ دیں — میں اسی کا جواب دوں گا۔";
+    }
+    if (/(english (mein|me|mai) (baat|bat|bolo|jawab)|speak( in)? english|talk in english)/.test(t)) {
+      return "Alright! From now on I will speak with you in English. Ask me anything.";
+    }
     if (/(mera (aik|ek) sawal|aik sawal|ek sawal|i have a question|one question)/.test(t) && !/(kitna|kitne|kitni|kahan|kab|price|rate|chahiye|stock|order)/.test(t)) {
       return "Ji zaroor, main sun raha hoon — kis baare mein hai aap ka sawal? Fasal, order, ya koi aur baat?";
     }
@@ -174,24 +213,25 @@ export default function AiAssistant({ audience = "buyer" }) {
       // server ko jata hai, jab tak user khud dobara switch na kare.
       // Roman pehle check hota hai: "roman urdu mein baat karo" mein
       // "urdu mein baat" bhi hai, warna ulta Urdu script mode lag jata.
-      if (/(roman mein baat|roman urdu mein baat|roman mein bolo|roman urdu mein bolo|roman mein bol|speak in roman|talk in roman|reply in roman)/i.test(q)) {
+      if (/(roman( urdu)? (mein|me|mai|main) (baat|bat|bolo|bol|jawab|likho)|speak in roman|talk in roman|reply in roman|switch to roman|roman urdu please)/i.test(q)) {
         localStorage.setItem("agc-ai-lang", "roman");
-      } else if (/(english mein baat|english me baat|english mein bolo|english me bolo|english mein bol|ab english|speak in english|talk in english|reply in english|switch to english)/i.test(q)) {
+      } else if (/(ab english|english (mein|me|mai|main) (baat|bat|bolo|bol|jawab|likho)|speak( in)? english|talk in english|reply in english|switch to english|english please)/i.test(q)) {
         localStorage.setItem("agc-ai-lang", "en");
-      } else if (/(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu mein bolo|urdu me bolo|talk in urdu|speak in urdu|reply in urdu|اردو میں بات|اردو میں جواب|اردو میں بولو)/i.test(q)) {
+      } else if (/(urdu (mein|me|mai|main) (baat|bat|jawab|bolo|bol|likho|likhein)|urdu (script|language|zaban) (mein|me|mai)|mujhse urdu|mujh se urdu|urdu mein hi (baat|bolo|jawab|likho)|ab urdu (mein|me|mai)|sirf urdu (mein|me|mai|bolo|baat)|talk in urdu|speak( in)? urdu|reply in urdu|switch to urdu|urdu please|اردو میں بات|اردو میں جواب|اردو میں بولو|اردو میں لکھو)/i.test(q)) {
         localStorage.setItem("agc-ai-lang", "ur");
       }
       preferredLang = localStorage.getItem("agc-ai-lang") || "";
+      setLangMode(preferredLang);
     } catch { preferredLang = ""; }
     try {
       const r = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: q, preferredLang, history }) });
       const raw = await r.text();
       let d = null;
       try { d = JSON.parse(raw); } catch { d = null; }
-      const reply = d && typeof d.reply === "string" && d.reply.trim() ? d.reply : null;
-      setMsgs((m) => [...m, { from: "ai", text: reply || localFallback(q) }]);
+      const reply = d && typeof d.reply === "string" && d.reply.trim() ? stripMarkdown(d.reply) : null;
+      setMsgs((m) => [...m, { from: "ai", text: reply || stripMarkdown(localFallback(q)) }]);
     } catch {
-      setMsgs((m) => [...m, { from: "ai", text: localFallback(q) }]);
+      setMsgs((m) => [...m, { from: "ai", text: stripMarkdown(localFallback(q)) }]);
     }
     setBusy(false);
   }
@@ -283,18 +323,24 @@ export default function AiAssistant({ audience = "buyer" }) {
         </button>
       </header>
       <div ref={scrollRef} className="h-80 space-y-2.5 overflow-y-auto overscroll-contain bg-[#fbfdf8] p-4">
-        {msgs.map((m, i) => (
-          <div
-            key={i}
-            className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-              m.from === "me"
-                ? "ml-auto rounded-br-md bg-gradient-to-br from-[#16a34a] to-[#14532d] text-white shadow-sm"
-                : "rounded-bl-md border border-[#e3edd8] bg-white text-[#1a2e1a] shadow-[0_1px_2px_rgba(20,40,20,0.05)]"
-            }`}
-          >
-            {m.text}
-          </div>
-        ))}
+        {msgs.map((m, i) => {
+          // Urdu script wala bubble Nastaliq font + RTL direction
+          // mein dikhta hai, taake اردو jawab sahi parha jaye.
+          const urduText = /[؀-ۿݐ-ݿ]/.test(m.text);
+          return (
+            <div
+              key={i}
+              dir="auto"
+              className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-sm ${urduText ? "font-urdu" : "leading-relaxed"} ${
+                m.from === "me"
+                  ? "ml-auto rounded-br-md bg-gradient-to-br from-[#16a34a] to-[#14532d] text-white shadow-sm"
+                  : "rounded-bl-md border border-[#e3edd8] bg-white text-[#1a2e1a] shadow-[0_1px_2px_rgba(20,40,20,0.05)]"
+              }`}
+            >
+              {m.text}
+            </div>
+          );
+        })}
         {busy && (
           <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-[#e3edd8] bg-white px-3.5 py-3 shadow-sm" style={{ width: "fit-content" }} aria-label="AI is typing">
             <span className="h-2 w-2 animate-bounce rounded-full bg-[#16a34a]" />
@@ -323,7 +369,8 @@ export default function AiAssistant({ audience = "buyer" }) {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={asking ? "Asking for microphone permission — choose Allow…" : farmer ? "Apne farm ke baare mein poochein…" : "Apna sawal likhein…"}
+          dir="auto"
+          placeholder={asking ? "Asking for microphone permission — choose Allow…" : langMode === "ur" ? "اپنا سوال اردو میں لکھیں…" : langMode === "en" ? "Write your question…" : farmer ? "Apne farm ke baare mein poochein…" : "Apna sawal likhein…"}
           aria-label="Your question"
           className="w-full rounded-full border border-[#dce8d2] bg-white px-4 py-2.5 text-sm"
         />

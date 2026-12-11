@@ -1479,7 +1479,23 @@ function hasAiKey() {
 // Dono providers ko BILKUL wahi system prompt milta hai: project
 // facts, exact-language + switch-stick rule, aur live DB context —
 // taake Gemini ho ya OpenAI, jawab ka mayaar aur zabaan wahi rahe.
-function buildSystemPrompt({ lang, contextText }) {
+function buildSystemPrompt({ lang, contextText, corrective = "" }) {
+  // Zabaan ka LOCK: "urdu mein baat karo" ke baad jawab URDU SCRIPT
+  // mein hi aata hai — user Roman Urdu (Latin haroof) mein likhta
+  // rahe tab bhi. Purani LANGUAGE line "mirror the user's language:
+  // Roman Urdu in, Roman Urdu out" kehti thi, jo Urdu mode se takra
+  // jati thi: user ka switch wala message khud Roman mein hota hai,
+  // is liye Gemini jawab bhi Roman mein de deta tha aur Urdu mode
+  // kabhi lagta hi nahi tha. Ab har mode ki apni saaf, sakht line
+  // hai, aur Urdu mode mein ghalat (Roman) misaal bhi di gayi hai
+  // taake model ko wazeh ho ke kya NAHI karna.
+  const languageRule = lang === "ur"
+    ? "LANGUAGE LOCK — URDU SCRIPT ONLY (اردو): The user has asked to talk in Urdu, so reply ENTIRELY in Urdu script (Nastaliq, اردو کے حروف) — every sentence, every word. The user may keep writing in Roman Urdu (Latin letters) or English; that does NOT change your reply language. NEVER reply in Roman Urdu, NEVER transliterate Urdu into Latin letters. Correct: \"ٹھیک ہے، اب سے میں آپ سے اردو میں ہی بات کروں گا۔\" WRONG (never do this): \"Theek hai, ab se main aap se Urdu mein baat karoon ga.\" The only Latin-letter exceptions are proper/technical names (AgriConnect, Wheat, JazzCash), numbers and units (Rs., kg, %). Stay in Urdu script for this and EVERY following reply until the user explicitly asks for Roman Urdu or English."
+    : lang === "roman"
+      ? "LANGUAGE LOCK — ROMAN URDU: Reply in Roman Urdu (Urdu written in English letters, natural spoken style, mixing common English words like project/bid/price the way the user does). Do NOT switch to Urdu script or plain English. Stay in Roman Urdu for this and every following reply until the user explicitly asks for Urdu script or English."
+      : lang === "en"
+        ? "LANGUAGE LOCK — ENGLISH: Reply in English only, even if the user writes some Roman Urdu words. Stay in English for this and every following reply until the user explicitly asks for Urdu or Roman Urdu."
+        : `LANGUAGE: Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. Mirror the user's own language exactly: Roman Urdu in, Roman Urdu out; English in, English out; Urdu script in, Urdu script out. If the user asked to switch language, confirm briefly in the NEW language and stay in it until they switch again.`;
   // FULL Gemini/ChatGPT-style chat: koi chhota/template jawab nahi,
   // koi topic refusal nahi, koi "sirf crops" ki pabandi nahi. Live
   // data sirf tab istemal hota hai jab sawal us ke baare mein ho.
@@ -1490,7 +1506,9 @@ function buildSystemPrompt({ lang, contextText }) {
     "",
     "BANNED DEFLECTION (never, in any language): Do NOT reply with generic deflections like \"Sure, what would you like to know? Write your question and I will answer it\", \"Ji boliye, kya poochna hai? Sawal likh kar bhejein, main jawab dunga\", \"please write/rewrite your question\", echo-deflections like \"You said X — which part shall I go into: the price, how it works, or something else?\" or \"X ke baare mein pakki maloomat maujood nahi\", or any variant asking the user to write, rewrite, repeat or rephrase their message. If a word is unclear, infer it from the fragment, typos and history and ANSWER. Only if the topic itself is genuinely ambiguous, ask ONE specific clarifying question about that topic (for example \"kis fasal ki price pooch rahe hain — wheat ya rice?\"), never a generic \"what do you want to ask?\".",
     "",
-    `LANGUAGE: Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. Mirror the user's own language exactly: Roman Urdu in, Roman Urdu out (natural spoken Roman Urdu, mixing common English words like project/bid/price the way the user does); English in, English out; Urdu script in, Urdu script out. If the user asked to switch language (\"ab english mein baat karo\", \"urdu mein bolo\", \"roman mein bolo\"), confirm briefly in the NEW language and stay in it for this and following replies until they switch again. Never answer a Roman Urdu message in English or an English message in Roman Urdu.`,
+    languageRule,
+    "",
+    "FORMAT — PLAIN TEXT ONLY: The chat shows your reply as raw plain text, so NEVER use markdown: no **bold**, no *italics*, no # headings, no backticks, no [link](url) syntax — the asterisks would be visible literally to the user. Emphasise with plain words instead. Simple line breaks, \"•\" bullets and \"1. 2. 3.\" numbering are fine.",
     "",
     "HOW TO ANSWER: Answer the actual message, fully and naturally, at the length the question deserves — a one-line fragment can get a short friendly reply, a real question gets a complete explanation with examples if that helps. Casual/random talk (mood, jokes, daily life, opinions, studies, technology, Pakistan, general knowledge, maths, anything) gets a genuine conversational reply to THAT topic; do not drag every reply back to crops, stock or AgriConnect features, do not end casual replies with a menu of things you can do, and do not repeat a stock opening line. Use the conversation history so follow-ups make sense. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing — but first try to actually answer.",
     "",
@@ -1506,6 +1524,7 @@ function buildSystemPrompt({ lang, contextText }) {
     "",
     "LIVE DATA (concise, from AgriConnect database right now — use only if relevant):",
     String(contextText || "(live data unavailable at this moment)").slice(0, 6000),
+    ...(corrective ? ["", corrective] : []),
   ].join("\n");
 }
 
@@ -1513,12 +1532,60 @@ function buildSystemPrompt({ lang, contextText }) {
 // nahi jata: caller ek dobara koshish karta hai, phir bhi wahi aaye
 // to local specific fallback (jo khud bhi ye template nahi deta).
 const BANNED_DEFLECTION = /(what would you like to know|write your question|please (write|rewrite|repeat|rephrase)|ji,? boliye|kya poochna hai|sawal likh (dein|kar)|apna sawal likh|likh kar bhejein,? main (usi ka )?jawab|which part shall i go into|kis cheez ki tafseel chahiye|pakki maloomat maujood nahi)/i;
+/** Chat bubble raw plain text dikhata hai — Gemini ka markdown
+ * (**bold**, # heading, `code`, [link](url)) waisa ka waisa
+ * sitare samet nazar aata tha. Prompt mein bhi mana hai, lekin
+ * model phir bhi kabhi ** laga deta hai, is liye har AI jawab
+ * user tak pohanchne se pehle yahan saaf hota hai: bold/italic ke
+ * nishan utar jate hain, lafz reh jata hai; "- / *" wali list
+ * "•" ban jati hai. Hisaab wala "500 * 34" mehfooz rehta hai —
+ * akela sitara sirf tab utarta hai jab jora (pair) band ho. */
+function stripMarkdown(text) {
+  let out = String(text || "");
+  out = out.replace(/```[a-zA-Z]*\n?([\s\S]*?)```/g, "$1");
+  out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  out = out.replace(/^(\s*)[-*]\s+/gm, "$1• ");
+  out = out.replace(/\*\*\*([^*]+)\*\*\*/g, "$1");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "$1");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "$1");
+  out = out.replace(/__([^_]+)__/g, "$1");
+  out = out.replace(/~~([^~]+)~~/g, "$1");
+  out = out.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1$2");
+  out = out.replace(/`([^`]+)`/g, "$1");
+  out = out.replace(/^#{1,6}\s+/gm, "");
+  out = out.replace(/^>\s?/gm, "");
+  out = out.replace(/\*\*/g, "");
+  return out.trim();
+}
+
+/** Urdu mode ka jawab asal mein Urdu script mein hai ya nahi:
+ * Urdu haroof ka hissa (Latin haroof ke muqable) kam az kam 40%
+ * ho. AgriConnect / Wheat / Rs. / kg jaise naam Urdu jawab mein
+ * bhi Latin rehte hain, is liye 100% ki shart nahi; lekin Roman
+ * Urdu jawab mein ek-aadh اردو lafz ghusa ho to wo phir bhi
+ * ghalat script hai aur retry hoga. */
+function isUrduScriptReply(text) {
+  const s = String(text || "");
+  const urdu = (s.match(/[؀-ۿݐ-ݿ]/g) || []).length;
+  const latin = (s.match(/[A-Za-z]/g) || []).length;
+  if (!urdu) return false;
+  if (!latin) return true;
+  return urdu / (urdu + latin) >= 0.4;
+}
+
+/** Ghalat script wale jawab par retry ki hidayat: wahi jawab,
+ * wahi facts/numbers, sirf Urdu script mein dobara likho. */
+function urduRewriteInstruction(previousReply) {
+  return `CORRECTION — REWRITE IN URDU SCRIPT: Your previous reply below was NOT in Urdu script (it was Roman Urdu / Latin letters), which breaks the user's explicit request to talk in Urdu. Rewrite that exact reply ENTIRELY in Urdu script (اردو کے حروف): same meaning, same facts, same numbers, plain text with no markdown. Do not add anything new, do not apologise, do not mention this correction — output only the rewritten Urdu-script reply.\nPrevious reply: """${String(previousReply || "").slice(0, 2000)}"""`;
+}
+
 function cleanAiReply(reply) {
   // Koi banned-phrase rejection NAHI: pehle ek acha Gemini jawab bhi
   // sirf is liye discard ho jata tha ke us mein koi mamnoo jumla aa
   // gaya, aur user ko chup-chaap local template mil jata tha.
   // Deflection rokna system prompt ka kaam hai, jawab phenkna nahi.
-  const text = String(reply || "").trim();
+  const text = stripMarkdown(reply);
   if (!text) return null;
   if (BANNED_DEFLECTION.test(text) && text.length < 220) return null;
   return text.slice(0, 6000);
@@ -1580,7 +1647,13 @@ async function askGemini({ message, history, lang, contextText }) {
     ...GEMINI_FALLBACK_MODELS,
   ])];
   const contents = geminiContents(history, message);
-  const systemInstruction = { parts: [{ text: buildSystemPrompt({ lang, contextText }) }] };
+  // Urdu mode mein ghalat script (Roman) jawab aaye to corrective
+  // hidayat jud jati hai aur wahi model ek dafa dobara try karta
+  // hai (neeche script gate dekho) — phir bhi na sudhre to chain
+  // ke agle models bhi usi corrective prompt ke saath try karte
+  // hain. Roman jawab user ko kabhi nahi jata jab mode Urdu ho.
+  let corrective = "";
+  let wrongScriptRetries = 0;
   // Vercel function ki had 30s hai (vercel.json) aur live context
   // load bhi waqt leta hai — Gemini chain ko kul 24s ka budget
   // milta hai taake saari nakami par local fallback bhi waqt par
@@ -1615,7 +1688,7 @@ async function askGemini({ message, history, lang, contextText }) {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({
-            systemInstruction,
+            systemInstruction: { parts: [{ text: buildSystemPrompt({ lang, contextText, corrective }) }] },
             contents,
             // maxOutputTokens bara rakha hai: flash-latest ab
             // thinking model hai aur sochne wale tokens bhi isi
@@ -1652,6 +1725,23 @@ async function askGemini({ message, history, lang, contextText }) {
       if (!text.trim() && typeof data?.text === "string") text = data.text;
       const reply = cleanAiReply(text);
       if (reply) {
+        // SCRIPT GATE: Urdu mode mein Roman/Latin jawab qabool
+        // nahi — corrective prompt ke saath wahi model ek dafa
+        // dobara (us ne abhi jawab diya hai, quota usi ka khula
+        // hai), phir bhi ghalat script ho to chain ka agla model
+        // usi corrective prompt se try karta hai. Saare models
+        // ghalat script dein to null — caller OpenAI, warna local
+        // Urdu jawab deta hai; Roman jawab Urdu mode mein kabhi
+        // user tak nahi pohanchta.
+        if (lang === "ur" && !isUrduScriptReply(reply)) {
+          logAi("gemini", "wrong_script_retry", `model=${model} attempt=${attempt + 1}`);
+          corrective = urduRewriteInstruction(reply);
+          if (wrongScriptRetries < 1) {
+            wrongScriptRetries += 1;
+            attempt -= 1;
+          }
+          continue;
+        }
         logAi("gemini", "ok", `model=${model} attempt=${attempt + 1}`);
         return reply;
       }
@@ -1671,12 +1761,12 @@ async function askGemini({ message, history, lang, contextText }) {
   return null;
 }
 
-async function askOpenAI({ message, history, lang, contextText }) {
+async function askOpenAI({ message, history, lang, contextText, corrective = "" }) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
   const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
   const messages = [
-    { role: "system", content: buildSystemPrompt({ lang, contextText }) },
+    { role: "system", content: buildSystemPrompt({ lang, contextText, corrective }) },
     ...history.slice(-12).map((m) => ({ role: m.role, content: m.content })),
     { role: "user", content: message },
   ];
@@ -1695,6 +1785,17 @@ async function askOpenAI({ message, history, lang, contextText }) {
     }
     const data = await res.json().catch(() => null);
     const reply = cleanAiReply(data?.choices?.[0]?.message?.content);
+    // Wahi script gate jo Gemini par hai: Urdu mode mein Roman
+    // jawab ek dafa corrective prompt ke saath dobara manga jata
+    // hai; phir bhi ghalat script ho to null (local Urdu fallback).
+    if (reply && lang === "ur" && !isUrduScriptReply(reply)) {
+      if (!corrective) {
+        logAi("openai", "wrong_script_retry", `model=${model}`);
+        return askOpenAI({ message, history, lang, contextText, corrective: urduRewriteInstruction(reply) });
+      }
+      logAi("openai", "wrong_script", `model=${model}`);
+      return null;
+    }
     logAi("openai", reply ? "ok" : "empty", `model=${model}`);
     return reply;
   } catch (err) {
@@ -1935,7 +2036,7 @@ export async function POST(req) {
   // preferredLang bhejta hai, aur server cookie bhi set karta hai,
   // is liye baad wale messages bhi Urdu mein hi jawab pate hain jab
   // tak user English/Roman mein baat karne ko na kahe.
-  const asksUrdu = /(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu me jawab|urdu mein bolo|urdu me bolo|urdu mein bol|talk in urdu|speak in urdu|reply in urdu|respond in urdu|switch to urdu|اب اردو|اردو میں بات|اردو میں جواب|اردو میں بولو)/.test(qFlat) || /اردو/.test(message) && /(بات|جواب|بولو|بولیں)/.test(message);
+  const asksUrdu = /(urdu (mein|me|mai|main) (baat|bat|jawab|bolo|bol|likho|likhein|likh)|urdu (script|language|zaban) (mein|me|mai)|mujhse urdu|mujh se urdu|urdu mein hi (baat|bolo|jawab|likho)|ab urdu (mein|me|mai)|sirf urdu (mein|me|mai|bolo|baat)|talk in urdu|speak( in)? urdu|reply in urdu|respond in urdu|switch to urdu|urdu please|اب اردو|اردو میں بات|اردو میں جواب|اردو میں بولو|اردو میں لکھو)/.test(qFlat) || /اردو/.test(message) && /(بات|جواب|بولو|بولیں|لکھو)/.test(message);
   // Wazeh language-switch ki farmaish: "ab english mein baat karo",
   // "speak in english", "urdu mein bolo" — ye detectLang se PEHLE
   // pakri jati hai. Purani ghalti: "ab english mein baat karo" mein
@@ -1946,8 +2047,8 @@ export async function POST(req) {
   // preferredLang se CHIPAK jata hai (sticky) — baad wale chhote /
   // follow-up messages bhi usi zabaan mein jawab pate hain jab tak
   // user khud zabaan na badle.
-  const asksEnglish = /(ab english|english mein baat|english me baat|english mein bolo|english me bolo|english mein bol|speak in english|talk in english|reply in english|respond in english|switch to english|english please|in english please|انگریزی میں بات|انگریزی میں بولو|انگریزی میں جواب)/.test(qFlat);
-  const asksRoman = /(roman mein baat|roman urdu mein baat|roman mein bolo|roman urdu mein bolo|roman mein bol|speak in roman|talk in roman|reply in roman urdu|switch to roman)/.test(qFlat);
+  const asksEnglish = /(ab english|english (mein|me|mai|main) (baat|bat|bolo|bol|jawab|likho)|speak( in)? english|talk in english|reply in english|respond in english|switch to english|english please|in english please|انگریزی میں بات|انگریزی میں بولو|انگریزی میں جواب)/.test(qFlat);
+  const asksRoman = /(roman( urdu)? (mein|me|mai|main) (baat|bat|bolo|bol|jawab|likho)|speak in roman|talk in roman|reply in roman|switch to roman|roman urdu please)/.test(qFlat);
   const explicitLang = asksRoman ? "roman" : asksEnglish ? "en" : asksUrdu ? "ur" : null;
   let cookieLang = "";
   try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
@@ -1977,7 +2078,10 @@ export async function POST(req) {
   }
 
   const startsWithGreeting = SALAAM_WORDS.has(words(applyMisspellings(message))[0] || "");
-  const done = (reply) => {
+  const done = (rawReply) => {
+    // Har jawab — Gemini ka ho ya local — markdown saaf karke jata
+    // hai, taake ** sitare kabhi chat bubble mein nazar na aayein.
+    const reply = stripMarkdown(rawReply);
     const res = NextResponse.json({
       reply: startsWithGreeting && !/^(walaikum|وعلیکم)/i.test(reply) ? `${lang === "ur" ? "وعلیکم السلام! " : "Walaikum Salam! "}${reply}` : reply,
     });
