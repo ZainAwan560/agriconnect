@@ -31,7 +31,7 @@ function cleanWarehouse(body) {
 export async function GET() {
   await connectDB();
   const [warehouses, stock] = await Promise.all([
-    Warehouse.find({}).populate("manager", "name phone city").sort({ createdAt: 1 }).lean(),
+    Warehouse.find({}).populate("manager", "name phone city role").sort({ createdAt: 1 }).lean(),
     Stock.find({}).populate("owner", "name").populate("warehouse", "name city").lean(),
   ]);
   const usedByWarehouse = {};

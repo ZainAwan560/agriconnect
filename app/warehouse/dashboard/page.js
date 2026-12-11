@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
 import ChatPanel from "@/components/ChatPanel";
+import StartChatButton from "@/components/StartChatButton";
 
 const NAV = [
   { href: "/warehouse/dashboard", label: "My Warehouse", icon: "warehouse" },
@@ -229,6 +230,8 @@ export default function WarehouseDashboard() {
                 <p className="font-bold">{b.crop} · {Number(b.quantityKg).toLocaleString()} kg → {b.warehouse?.name || "Warehouse"}</p>
                 <p className="text-[#5f7161]">Farmer: {b.farmer?.name || "Farmer"}{b.farmer?.city ? ` · ${b.farmer.city}` : ""}{b.startDate && b.endDate ? ` · ${b.startDate} se ${b.endDate}` : ""} · {b.days} din</p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {b.farmer?._id && <StartChatButton contact={{ _id: b.farmer._id, name: b.farmer.name || "Farmer", role: "farmer", city: b.farmer.city || "" }} myRole="warehouse" label="Message Farmer" className="btn-premium inline-flex items-center gap-1.5 rounded-full border-2 border-[#16a34a] px-3.5 py-1.5 text-[13px] font-bold text-[#166534]" />}
               {b.status === "pending" ? (
                 <div className="flex gap-2">
                   <button type="button" onClick={() => answerBooking(b._id, "approve")} className="btn-premium rounded-full bg-[#16a34a] px-4 py-2 text-sm font-bold text-white">Approve</button>
@@ -237,6 +240,7 @@ export default function WarehouseDashboard() {
               ) : (
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status === "approved" ? "bg-[#dcfce7] text-[#166534]" : "bg-[#fee2e2] text-[#991b1b]"}`}>{b.status === "approved" ? "Approved — Stored" : "Rejected"}</span>
               )}
+              </div>
             </div>
           ))}
           {!bookings.length && <p className="text-sm text-[#5f7161]">No incoming bookings yet — farmer booking bheje to yahan aayegi.</p>}
@@ -258,6 +262,11 @@ export default function WarehouseDashboard() {
                 <p className="font-bold text-[#1a2e1a]">{w.name}</p>
                 <p className="mt-0.5 text-sm text-[#5f7161]">{w.city} · {w.address}</p>
                 <p className="mt-1 text-sm font-semibold text-[#14532d]">{wUsed.toLocaleString()} kg stored · {(w.freeKg ?? Math.max(0, w.capacityKg - wUsed)).toLocaleString()} kg free · Capacity {w.capacityKg.toLocaleString()} kg{w.ratePerKg ? ` · Rate Rs. ${w.ratePerKg}/kg` : ""}{w.manager?.name ? ` · Manager: ${w.manager.name}` : ""}</p>
+                {w.manager?._id && String(w.manager._id) !== String(me._id) && (
+                  <div className="mt-2">
+                    <StartChatButton contact={{ _id: w.manager._id, name: w.manager.name || "Warehouse Manager", role: "warehouse", city: w.manager.city || w.city || "" }} myRole="warehouse" label="Message Manager" className="btn-premium inline-flex items-center gap-1.5 rounded-full border-2 border-[#7c3aed] px-3.5 py-1.5 text-[13px] font-bold text-[#6d28d9]" />
+                  </div>
+                )}
               </div>
             );
           })}

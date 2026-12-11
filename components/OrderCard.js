@@ -5,6 +5,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { fmt } from "@/lib/format";
+import StartChatButton from "./StartChatButton";
 
 const IMG = { Wheat: "/images/wheat.jpg", Rice: "/images/rice.jpg", Corn: "/images/corn.webp", Potatoes: "/images/potatoes.png", Tomatoes: "/images/tomatoes.jpg", Onions: "/images/onions.jpg" };
 
@@ -40,7 +41,14 @@ function timeAgo(iso) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-export default function OrderCard({ order }) {
+export default function OrderCard({ order, me = null }) {
+  const buyerId = order.buyer?._id || order.buyer;
+  const sellerId = order.seller?._id || order.seller;
+  const otherParty = me && String(buyerId) === String(me._id)
+    ? { _id: sellerId, name: order.seller?.name || "Farmer", role: "farmer", city: order.seller?.city || "" }
+    : me && String(sellerId) === String(me._id)
+      ? { _id: buyerId, name: order.buyer?.name || "Buyer", role: "buyer", city: order.buyer?.city || "" }
+      : null;
   const img = IMG[String(order.crop || "").split(" ")[0]] || "/images/warehouse.webp";
   return (
     <article className="rounded-xl border border-[#e8ece5] bg-white p-3.5 shadow-sm">
@@ -80,6 +88,14 @@ export default function OrderCard({ order }) {
         <Link href={`/orders/${order._id}`} className="rounded-lg bg-[#14532d] px-4 py-2 text-sm font-bold text-white">
           View Full Order Details →
         </Link>
+        {otherParty?._id && (
+          <StartChatButton
+            contact={otherParty}
+            myRole={me.role}
+            label={`Message ${otherParty.role === "farmer" ? "Farmer" : "Buyer"}`}
+            className="btn-premium inline-flex items-center gap-1.5 rounded-lg border-2 border-[#16a34a] px-4 py-2 text-sm font-bold text-[#166534]"
+          />
+        )}
       </div>
     </article>
   );

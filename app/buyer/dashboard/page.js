@@ -13,6 +13,7 @@ import CategoryCircles from "@/components/CategoryCircles";
 import Reveal from "@/components/Reveal";
 import ChatPanel from "@/components/ChatPanel";
 import LoaderDirectory from "@/components/LoaderDirectory";
+import StartChatButton from "@/components/StartChatButton";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -78,7 +79,7 @@ export default function BuyerDashboard() {
       <section id="orders" className="mt-10 scroll-mt-24">
         <h2 className="font-extrabold text-[#14532d]">My Orders</h2>
         <div className="mt-3 space-y-3">
-          {orders.map((o) => <OrderCard key={o._id} order={o} />)}
+          {orders.map((o) => <OrderCard key={o._id} order={o} me={me} />)}
           {!orders.length && <p className="text-sm text-[#5f7161]">No orders yet.</p>}
         </div>
       </section>
@@ -93,8 +94,18 @@ export default function BuyerDashboard() {
                 <p className="font-bold">{b.listing?.crop || "Crop"} · {Number(b.quantityKg || b.listing?.quantityKg || 0).toLocaleString()} kg</p>
                 <p className="text-[#5f7161]">Your bid {fmt(b.amountPerKg)}/kg · Total {fmt(b.totalAmount)}{b.listing?.city ? ` · ${b.listing.city}` : ""}</p>
               </div>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status === "accepted" ? "bg-[#dcfce7] text-[#166534]" : b.status === "rejected" ? "bg-[#fee2e2] text-[#991b1b]" : "bg-[#fef3c7] text-[#92400e]"}`}>
-                {b.status === "pending" ? "Waiting for Farmer" : b.status === "accepted" ? "Accepted — Order Created" : "Rejected"}
+              <span className="flex flex-wrap items-center gap-2">
+                {(b.listing?.seller?._id || b.listing?.seller) && (
+                  <StartChatButton
+                    contact={{ _id: b.listing.seller._id || b.listing.seller, name: b.listing.seller.name || "Farmer", role: "farmer", city: b.listing.seller.city || b.listing.city || "" }}
+                    myRole="buyer"
+                    label="Message Farmer"
+                    className="btn-premium inline-flex items-center gap-1.5 rounded-full border-2 border-[#16a34a] px-3.5 py-1.5 text-[13px] font-bold text-[#166534]"
+                  />
+                )}
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.status === "accepted" ? "bg-[#dcfce7] text-[#166534]" : b.status === "rejected" ? "bg-[#fee2e2] text-[#991b1b]" : "bg-[#fef3c7] text-[#92400e]"}`}>
+                  {b.status === "pending" ? "Waiting for Farmer" : b.status === "accepted" ? "Accepted — Order Created" : "Rejected"}
+                </span>
               </span>
             </div>
           ))}

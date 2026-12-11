@@ -17,7 +17,7 @@ export async function GET() {
   await connectDB();
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ error: "Login lazmi hai." }, { status: 401 });
-  const orders = await Order.find({ $or: [{ buyer: session.sub }, { seller: session.sub }] }).sort({ createdAt: -1 }).lean();
+  const orders = await Order.find({ $or: [{ buyer: session.sub }, { seller: session.sub }] }).populate("buyer", "name role city").populate("seller", "name role city").sort({ createdAt: -1 }).lean();
   return NextResponse.json({ orders });
 }
 

@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import PortalShell from "@/components/PortalShell";
 import StatCard from "@/components/StatCard";
 import ChatPanel from "@/components/ChatPanel";
+import StartChatButton from "@/components/StartChatButton";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -168,6 +169,23 @@ export default function LoaderDashboard() {
                 <p className="text-[#5f7161]">Pickup: {r.pickupAddress || r.delivery?.pickupAddress || r.delivery?.fromCity} → Deliver: {r.warehouse?.name ? `Warehouse: ${r.warehouse.name}, ` : ""}{r.deliveryAddress || r.delivery?.deliveryAddress || r.delivery?.toCity}</p>
                 <p className="text-xs font-semibold text-[#14532d]">{r.fee ? `Fee ${fmt(r.fee)} · ` : ""}{r.ratePerKg ? `Rs. ${r.ratePerKg}/kg` : ""}</p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {r.buyer?._id && (
+                  <StartChatButton
+                    contact={{ _id: r.buyer._id, name: r.buyer.name || "Customer", role: r.requesterRole === "farmer" ? "farmer" : "buyer", city: r.buyer.city || "" }}
+                    myRole="loader"
+                    label={r.requesterRole === "farmer" ? "Message Farmer" : "Message Buyer"}
+                    className="btn-premium inline-flex items-center gap-1.5 rounded-full border-2 border-[#16a34a] px-3.5 py-1.5 text-[13px] font-bold text-[#166534]"
+                  />
+                )}
+                {(r.warehouse?.manager?._id || r.warehouse?.manager) && (
+                  <StartChatButton
+                    contact={{ _id: r.warehouse.manager._id || r.warehouse.manager, name: r.warehouse.manager.name || "Warehouse Manager", role: "warehouse", city: r.warehouse.city || "" }}
+                    myRole="loader"
+                    label="Message Warehouse"
+                    className="btn-premium inline-flex items-center gap-1.5 rounded-full border-2 border-[#7c3aed] px-3.5 py-1.5 text-[13px] font-bold text-[#6d28d9]"
+                  />
+                )}
               {r.status === "pending" ? (
                 <div className="flex gap-2">
                   <button type="button" onClick={() => answerRequest(r._id, "accept")} className="btn-premium rounded-full bg-[#16a34a] px-4 py-2 text-sm font-bold text-white">Accept</button>
@@ -178,6 +196,7 @@ export default function LoaderDashboard() {
                   {r.status === "accepted" ? "Accepted" : "Rejected"}
                 </span>
               )}
+              </div>
             </div>
           ))}
           {!requests.length && <p className="text-sm text-[#5f7161]">No transport requests yet — Buyer/Farmer aapko choose kare to request yahan aayegi.</p>}

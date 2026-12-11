@@ -115,6 +115,24 @@ export default function AiAssistant({ audience = "buyer" }) {
     if (/(how can i purchase|how to purchase|how can i buy|how to buy|khareedna|خریدنا)/.test(t)) {
       return "Khareedne ka tareeqa: Marketplace mein fasal search karein, listing khol kar quantity, price aur freshness dekhein, phir \"Buy Now\" dabayein ya apni boli laga dein. Payment delivery tak AgriConnect ke paas mehfooz rehti hai, aur \"My Orders\" mein address likh kar loader choose karne par fasal aap tak pohnch jati hai.";
     }
+    if (/(agriconnect|ye project|is project|ye system).*(kya|kis liye|maqsad|features|kaise kaam)/.test(t)) {
+      return "AgriConnect aik Agriculture Management System hai jo farmer ko seedha buyer se jorta hai — middleman ke baghair. Farmer fasal list karta hai, buyer Buy Now ya boli lagata hai, payment delivery tak mehfooz (escrow) rehti hai, loader fasal pohnchata hai aur warehouse mein storage bhi hota hai. Farmer, Buyer, Loader, Warehouse Manager aur Admin portals hain.";
+    }
+    if (/(react|next\.js|nextjs|backend|mongodb|node\.js)/.test(t)) {
+      return "Ye project Next.js (JavaScript) mein bana hai — frontend React components se, backend API routes bhi Next.js mein, database MongoDB Atlas aur hosting Vercel par hai.";
+    }
+    if (/(register|sign up|account banana)/.test(t)) {
+      return "Register karne ke liye Sign Up dabayein, apna role choose karein (Farmer, Buyer, Loader ya Warehouse Manager), naam, email, phone, sheher aur password likh kar submit karein — phir usi email/password se login karein.";
+    }
+    if (/(login kaise|log in kaise)/.test(t)) {
+      return "Login page par apna role choose karein, register wala email aur password likhein aur Login dabayein — aap seedha apne portal mein pohnch jayenge.";
+    }
+    if (/(escrow|payment kaise|jazzcash|easypaisa|cash on delivery)/.test(t)) {
+      return "Payment escrow model par hai: buyer JazzCash, Easypaisa, Bank Transfer, Card ya Cash on Delivery choose karta hai, raqam delivery tak AgriConnect ke paas mehfooz (held) rehti hai, delivery confirm honay par farmer ko release hoti hai, warna buyer ko refund.";
+    }
+    if (/(urgent sale|auto accept|auto-accept)/.test(t)) {
+      return "Urgent Sale kharab hoti ya jaldi bikne wali fasal ke liye hai: farmer listing Urgent mark karke auto-accept price set kar sakta hai — us price par ya zyada ki boli aaye to order khud ban jata hai.";
+    }
     if (/(how are you|kya haal|kaise ho|کیسے ہو)/.test(t)) {
       return "Main bilkul theek hoon, shukria! Aap batayein, main aap ki kya madad karoon?";
     }

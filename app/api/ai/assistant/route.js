@@ -333,6 +333,20 @@ const FUZZY_STOP = new Set([
   "scene", "lagana", "lagaoon", "karun", "karoon", "godam", "fasalain", "faslain",
   "karna", "karo", "karni", "karne", "karte", "karke", "mangwana", "mangwa",
   "dikha", "dikhana", "nayi", "naya", "tareeqa", "tariqa", "faslein", "faslon",
+  // Role / project / tech alfaz bhi fasal nahi hote: "role" Rice se,
+  // "kaam" Wheat ke "kanak" se aur "bana" Sugarcane ke "gana" se
+  // fuzzy mil jata tha — user project pooch raha tha, jawab fasal ka
+  // aa raha tha. Ye sab hamesha stop rahen ge.
+  "role", "kaam", "bana", "bani", "banaya", "manager", "buyer", "farmer", "admin",
+  "payment", "escrow", "register", "login", "account", "project", "system",
+  "website", "technology", "database", "backend", "frontend", "react", "next",
+  "javascript", "mongodb", "vercel", "github", "features", "feature", "maqsad",
+  "purpose", "commission", "security", "secure", "password", "notification",
+  "rating", "complaint", "support", "delivery", "charges", "refund", "cancel",
+  "future", "scope", "hosting", "deploy", "server", "client", "users", "portal",
+  "portals", "hoti", "hota", "hogi", "hoga", "karna", "karta", "karti", "karte",
+  "wala", "wali", "walay", "konsa", "konsi", "dusri", "dusra", "doosri", "teesri",
+  "wohi", "wahi", "phir", "dobara", "repeat", "budget", "compare", "muqabla",
 ]);
 
 function findCrop(q, known) {
@@ -565,7 +579,7 @@ function isAckOnly(raw) {
  * wale expression ko mehfooz tareeqe se hisaab karta hai. */
 function tryArithmetic(raw) {
   const cleaned = raw.toLowerCase()
-    .replace(/kitna hota hai|kitne hote hain|kitna hai|what is|what's|calculate|hisaab|jawab|batao|\?/g, " ")
+    .replace(/kitna hota hai|kitne hote hain|kitna hai|kitna hua|kitne hue|kitna|what is|what's|calculate|hisaab|jawab|batao|hua|huye|equals|barabar|\?/g, " ")
     .replace(/×/g, "*").replace(/÷/g, "/").replace(/\bx\b/g, "*")
     .trim();
   if (!/^[\d\s+\-*/.()]+$/.test(cleaned) || !/\d\s*[+\-*/]\s*\d/.test(cleaned)) return null;
@@ -931,6 +945,514 @@ function buyGuideReply(lang, cropName) {
   return `How to purchase ${cropName || "a crop"} on AgriConnect:\n1. Open the Marketplace and search for ${target}\n2. Open the listing and check the quantity, price, freshness and city\n3. Tap \"Buy Now\" to buy at once — or place a bid at your own price\n4. Choose a payment method — your money stays safely held with AgriConnect until delivery\n5. In \"My Orders\", add your delivery address and choose a loader, who brings the crop to you`;
 }
 
+// ---------- broad local knowledge / intent layer ----------
+// Sir / outsider kisi bhi tarah, kisi bhi topic par sawal kar sakta
+// hai. Ye layer intent pehchan kar USI sawal ka jawab deti hai:
+// project, roles, flows, tech, farming, Pakistan, casual — teeno
+// zabanon mein. Live numbers (price/stock/rate/order) yahan NAHI
+// bante; wo hamesha HISSA 2 mein live database se aate hain.
+function tri(lang, en, roman, ur) {
+  if (lang === "ur") return ur || roman;
+  if (lang === "roman") return roman;
+  return en;
+}
+
+function localKnowledgeReply(qFlat, message, lang, session) {
+  const q = qFlat;
+  const has = (re) => re.test(q) || re.test(message);
+  // --- assistant ke baare mein ---
+  if (has(/(chatgpt|chat gpt)/)) return tri(lang,
+    "No, I am not ChatGPT. I am AgriConnect's own AI Assistant — I answer from this project's live data (crops, prices, warehouses, loaders, your orders) and general knowledge, in your language.",
+    "Nahi, main ChatGPT nahi hoon. Main AgriConnect ka apna AI Assistant hoon — main is project ke live data (faslein, prices, warehouses, loaders, aap ke orders) aur aam maloomat se, aap ki zabaan mein jawab deta hoon.",
+    "نہیں، میں ChatGPT نہیں ہوں۔ میں AgriConnect کا اپنا AI Assistant ہوں — میں اس project کے live data اور عام معلومات سے آپ کی زبان میں جواب دیتا ہوں۔");
+  if (has(/(openai|open ai|gemini)/)) return tri(lang,
+    "AgriConnect's AI Assistant can use OpenAI on the server when the project owner has configured it, and it always falls back to the built-in local assistant so it never stops answering. Either way, crop prices and stock come from AgriConnect's live database, never from a guess.",
+    "AgriConnect ka AI Assistant server par Google Gemini ya OpenAI istemal kar sakta hai jab project owner ne use configure kiya ho, aur hamesha built-in local assistant par fallback kar jata hai taake jawab kabhi ruke nahi. Dono sooraton mein fasal ki price aur stock AgriConnect ke live database se aata hai, andazay se kabhi nahi.",
+    "AgriConnect کا AI Assistant سرور پر Google Gemini یا OpenAI استعمال کر سکتا ہے جب project owner نے اسے configure کیا ہو، اور ہمیشہ built-in local assistant پر fallback کر جاتا ہے تاکہ جواب کبھی رکے نہیں۔ فصل کی قیمت اور stock ہمیشہ live database سے آتا ہے۔");
+  if (has(/(kisne banaya|kis ne banaya|who made you|who created you|developer kaun|banaya kis)/)) return tri(lang,
+    "I was built as part of the AgriConnect project by its developer, Zain Awan, to help farmers and buyers inside this system.",
+    "Mujhe AgriConnect project ke developer Zain Awan ne is system ke andar farmers aur buyers ki madad ke liye banaya hai.",
+    "مجھے AgriConnect project کے developer Zain Awan نے اس system کے اندر farmers اور buyers کی مدد کے لیے بنایا ہے۔");
+  if (has(/(tumhari umar|your age|kitne saal ke ho|khana khate|khana khaya|soye ho|neend aati|thak gaye)/)) return tri(lang,
+    "I am a software assistant, so I have no age, I do not eat and I do not sleep — I am simply here whenever you write a question.",
+    "Main aik software assistant hoon, is liye meri koi umar nahi, main khana nahi khata aur sota bhi nahi — jab bhi aap sawal likhein, main yahin hazir hoon.",
+    "میں ایک software assistant ہوں، اس لیے میری کوئی عمر نہیں، میں کھانا نہیں کھاتا اور سوتا بھی نہیں — جب بھی آپ سوال لکھیں، میں یہیں حاضر ہوں۔");
+  if (has(/\b(ai|a\.i\.)\b.*(kya|what)|artificial intelligence kya|masnooi zehanat kya/)) return aiDefinitionReply(lang);
+
+  // --- project: kya hai / maqsad / features / kaise kaam karta hai ---
+  if (!has(/(next\.?js|react|technology|tech stack|kis mein bana|kis me bana)/) && has(/(agriconnect|agri connect|ایگری کنیکٹ|ایگریکنیکٹ)/) && has(/(kya hai|kya h|what is|kis liye|maqsad|purpose|features|kaise kaam|how does|explain|samjhao|batao|کیا ہے|مقصد)/)
+    || (!has(/(next\.?js|react|technology|tech stack|kis mein bana|kis me bana)/) && has(/(ye project|is project|ye system|is system|ye website|is website|ye app|is app).*(kya hai|kis liye|maqsad|purpose|features|kaise kaam|what|why|banaya|bana hai)/))
+    || has(/(project|system) (ka )?(maqsad|purpose|features)/)) {
+    return tri(lang,
+      "AgriConnect is an Agriculture Management System that connects farmers directly with buyers — without the middleman. A farmer lists his crop (quantity, price per kg, city, freshness), buyers Buy Now or place bids, the farmer accepts the bid he likes, payment stays safely held (escrow) until delivery, a loader delivers the crop to the buyer's address, and warehouses store crops when needed. It has Farmer, Buyer, Loader, Warehouse Manager and Admin portals, live mandi rates, Urgent Sale for spoiling crops, chat between connected users, notifications and this AI Assistant.",
+      "AgriConnect aik Agriculture Management System hai jo farmer ko seedha buyer se jorta hai — beech wale middleman ke baghair. Farmer apni fasal list karta hai (quantity, price per kg, sheher, freshness), buyer Buy Now karta hai ya boli (bid) lagata hai, farmer jis ki boli pasand aaye use accept karta hai, payment delivery tak AgriConnect ke paas mehfooz (escrow) rehti hai, loader fasal buyer ke address par pohnchata hai, aur zaroorat par warehouse mein fasal store bhi hoti hai. Is mein Farmer, Buyer, Loader, Warehouse Manager aur Admin portals hain, live mandi rates, kharab hoti fasal ke liye Urgent Sale, connected users ke darmiyan chat, notifications aur ye AI Assistant hai.",
+      "AgriConnect ایک Agriculture Management System ہے جو کسان کو سیدھا buyer سے جوڑتا ہے — بیچ والے middleman کے بغیر۔ کسان اپنی فصل list کرتا ہے (مقدار، قیمت فی kg، شہر، تازگی)، buyer Buy Now کرتا ہے یا بولی لگاتا ہے، کسان جس کی بولی پسند آئے اسے accept کرتا ہے، ادائیگی delivery تک محفوظ (escrow) رہتی ہے، loader فصل buyer کے پتے پر پہنچاتا ہے اور ضرورت پر warehouse میں فصل store بھی ہوتی ہے۔ اس میں Farmer، Buyer، Loader، Warehouse Manager اور Admin portals، live mandi rates، خراب ہوتی فصل کے لیے Urgent Sale، chat، notifications اور یہ AI Assistant ہے۔");
+  }
+  if (has(/(technology|tech stack|kis mein bana|kis me bana|kis language mein|framework|stack kya|bana hai kis)/)) return tri(lang,
+    "AgriConnect is built with Next.js (JavaScript only — no TypeScript): the frontend uses React components and the backend API routes live in the same project, MongoDB Atlas as the database, and it is deployed live on Vercel. Crop photos are handled with Cloudinary, passwords are hashed, and login sessions use secure JWT cookies.",
+    "AgriConnect Next.js mein bana hai (sirf JavaScript — TypeScript nahi) — frontend React components se banta hai aur backend API routes bhi isi Next.js project mein hain. Database MongoDB Atlas hai aur ye Vercel par live deploy hai. Fasal ki photos Cloudinary se aati hain, passwords hash hote hain aur login session secure JWT cookie se chalta hai.",
+    "AgriConnect Next.js میں بنا ہے (صرف JavaScript — TypeScript نہیں) — frontend بھی اور backend API routes بھی اسی میں ہیں۔ Database MongoDB Atlas ہے اور یہ Vercel پر live deploy ہے۔");
+  if (has(/(database konsa|database kya|konsa database|which database|data kahan store|data kahan save)/)) return tri(lang,
+    "The database is MongoDB Atlas (a cloud NoSQL database). Users, crop listings, bids, orders, warehouses, loaders, mandi rates, messages and notifications are all stored there, which is why every portal sees the same live data.",
+    "Database MongoDB Atlas hai (cloud NoSQL database). Users, crop listings, bids, orders, warehouses, loaders, mandi rates, messages aur notifications sab wahin store hote hain — is liye har portal ko aik hi live data dikhta hai.",
+    "Database MongoDB Atlas ہے (cloud NoSQL database)۔ Users، listings، bids، orders، warehouses، loaders، mandi rates، messages اور notifications سب وہیں store ہوتے ہیں۔");
+  if (has(/(host|deploy|vercel|live kahan|kahan chalta hai website|server kahan)/) && has(/(project|website|agriconnect|deploy|host|vercel|live)/)) return tri(lang,
+    "AgriConnect is deployed live on Vercel — the Next.js frontend and its backend API routes both run there, connected to the MongoDB Atlas database.",
+    "AgriConnect Vercel par live deploy hai — Next.js frontend aur us ki backend API routes dono wahin chalte hain, MongoDB Atlas database se connected.",
+    "AgriConnect Vercel پر live deploy ہے — Next.js frontend اور backend API routes دونوں وہیں چلتے ہیں۔");
+  if (has(/(security|secure|password.*(safe|secure|hash)|data safe|hack)/)) return tri(lang,
+    "Passwords are never stored as plain text — they are hashed (bcrypt) in the database. Login uses a secure httpOnly JWT cookie, every portal only shows its own role's data, and Admin is hidden from the public site. Payment money stays held until delivery is confirmed.",
+    "Passwords kabhi plain text mein store nahi hote — database mein hash (bcrypt) ho kar rehte hain. Login secure httpOnly JWT cookie se hota hai, har portal sirf apne role ka data dikhata hai, aur Admin public site se chhupa hua hai. Payment ki raqam delivery confirm honay tak held rehti hai.",
+    "Passwords کبھی plain text میں store نہیں ہوتے — database میں hash (bcrypt) ہو کر رہتے ہیں۔ Login secure httpOnly JWT cookie سے ہوتا ہے اور Admin public site سے چھپا ہوا ہے۔");
+  if (has(/(commission|fees kitni|charges kitne leta|agriconnect kitna leta)/)) return tri(lang,
+    "In this system AgriConnect does not deduct a commission from the farmer's crop price — the order total is the crop quantity × the agreed price per kg, and the loader's transport fee is separate, at the loader's own rate. If a commission model is added later, it would be shown clearly before checkout.",
+    "Is system mein AgriConnect farmer ki fasal ki price se koi commission nahi kaatta — order ka total fasal ki quantity × tay-shuda price per kg hota hai, aur loader ki transport fee alag hoti hai, loader ke apne rate par. Agar baad mein commission model aaye to wo checkout se pehle wazeh dikhaya jayega.",
+    "اس system میں AgriConnect کسان کی فصل کی قیمت سے کوئی commission نہیں کاٹتا — order کا total مقدار × طے شدہ قیمت فی kg ہوتا ہے اور loader کی transport fee الگ ہوتی ہے۔");
+  if (has(/(middleman|beech wala|faida|benefit|kyun use|why use|problem.*solve|masla.*hal)/) && has(/(farmer|kisan|agriconnect|project|system|middleman|beech)/)) return tri(lang,
+    "The benefit is direct trade: the farmer lists his crop and buyers bid openly, so the farmer sees real market prices and chooses whom to sell to — the middleman who used to buy cheap and sell expensive is removed. The buyer gets freshness, city and farmer details before paying, payment is held safely until delivery, and loaders and warehouses are connected in the same system.",
+    "Faida seedhi tijarat hai: farmer apni fasal list karta hai aur buyers khuli boli lagate hain, is liye farmer ko asal market price dikhti hai aur wo khud choose karta hai kis ko bechna hai — beech wala middleman jo sasta khareed kar mehnga bechta tha, khatam ho jata hai. Buyer ko payment se pehle freshness, sheher aur farmer ki tafseel milti hai, payment delivery tak mehfooz rehti hai, aur loader aur warehouse bhi isi system mein connected hain.",
+    "فائدہ سیدھی تجارت ہے: کسان اپنی فصل list کرتا ہے اور buyers کھلی بولی لگاتے ہیں، اس لیے کسان کو اصل market price دکھتی ہے اور وہ خود choose کرتا ہے کس کو بیچنا ہے — بیچ والا middleman ختم ہو جاتا ہے۔");
+  if (has(/(who can use|kon use kar|kaun use kar|kis ke liye hai ye|users kon|roles kon|kitne role|kitne portal)/)) return tri(lang,
+    "Five kinds of users use AgriConnect: Farmers (list and sell crops), Buyers (buy or bid), Loaders (transport crops at their own rate), Warehouse Managers (store crops and approve bookings), and Admin (manages users, mandi rates, warehouses and complaints).",
+    "AgriConnect ko paanch tarah ke users istemal karte hain: Farmer (fasal list karke bechta hai), Buyer (khareedta hai ya boli lagata hai), Loader (apne rate par fasal pohnchata hai), Warehouse Manager (fasal store karta hai aur bookings approve karta hai), aur Admin (users, mandi rates, warehouses aur complaints manage karta hai).",
+    "AgriConnect کو پانچ طرح کے users استعمال کرتے ہیں: Farmer، Buyer، Loader، Warehouse Manager اور Admin۔");
+  if (has(/(future scope|future mein|aage kya|improvement|limitation|kami kya)/) && has(/(project|system|agriconnect|future|scope|limitation)/)) return tri(lang,
+    "Future scope: real JazzCash/Easypaisa merchant gateway for live money movement, GPS live tracking of loaders, crop price prediction from mandi history, and a mobile app. The current payment flow already works on the escrow model — money held until delivery, then released.",
+    "Future scope ye hai: asli paisay ki movement ke liye JazzCash/Easypaisa merchant gateway, loaders ki GPS live tracking, mandi history se price prediction, aur mobile app. Abhi payment flow escrow model par chalta hai — raqam delivery tak held, phir release.",
+    "Future scope: JazzCash/Easypaisa merchant gateway، loaders کی GPS live tracking، price prediction اور mobile app۔");
+
+  // --- roles ---
+  const roleAsk = has(/(kya karta|kya karti|kaam kya|role kya|role hai|zimmedari|what does|role of|کا کام|کیا کرتا)/);
+  if (roleAsk && has(/\bfarmer\b|kisan|کسان/)) return tri(lang,
+    "The Farmer lists his crops in the Marketplace with quantity, price per kg, city and freshness; receives Buy Now orders and bids; accepts or rejects bids (his choice when many buyers bid); can put a spoiling crop on Urgent Sale with an auto-accept price; books warehouse storage; requests loaders; and chats with buyers, loaders and warehouse managers.",
+    "Farmer apni fasal Marketplace mein list karta hai — quantity, price per kg, sheher aur freshness ke saath. Use Buy Now orders aur boliyan (bids) aati hain; jab kai buyers bid karein to farmer ki marzi hai kis ki boli accept kare. Kharab hoti fasal ko Urgent Sale par auto-accept price ke saath laga sakta hai, warehouse booking kar sakta hai, loader mangwa sakta hai, aur buyers, loaders aur warehouse managers se chat kar sakta hai.",
+    "Farmer اپنی فصل Marketplace میں list کرتا ہے، orders اور بولیاں وصول کرتا ہے، جس کی بولی پسند آئے اسے accept کرتا ہے، خراب ہوتی فصل Urgent Sale پر لگا سکتا ہے، warehouse booking اور loader بھی مانگ سکتا ہے۔");
+  if (roleAsk && has(/\bbuyer\b|kharidar|خریدار/)) return tri(lang,
+    "The Buyer browses the Marketplace, checks each crop's price, quantity, freshness and city, then either Buys Now at the listed price or places a bid at his own price. He chooses the payment method and a loader, gives his delivery address, tracks the order, and chats with the farmer and loader.",
+    "Buyer Marketplace mein faslein dekhta hai — price, quantity, freshness aur sheher check karke ya to listed price par Buy Now karta hai ya apni price ki boli (bid) lagata hai. Payment method aur loader choose karta hai, apna delivery address deta hai, order track karta hai, aur farmer aur loader se chat karta hai.",
+    "Buyer Marketplace میں فصلیں دیکھ کر Buy Now کرتا ہے یا اپنی قیمت کی بولی لگاتا ہے، payment اور loader منتخب کرتا ہے اور order track کرتا ہے۔");
+  if (roleAsk && has(/\bloader\b|transporter|لوڈر/)) return tri(lang,
+    "The Loader is the transporter: he sets his own vehicle, capacity and rate per kg, receives delivery jobs and transport requests, accepts the ones he wants, picks the crop up from the farm or warehouse, delivers it to the buyer's address, reports his live location, and records delivery proof. He can chat with the farmer and buyer.",
+    "Loader transporter hai: wo apni gaari, capacity aur rate per kg khud set karta hai, delivery jobs aur transport requests use aati hain, jo pasand aaye accept karta hai, fasal farm ya warehouse se utha kar buyer ke address par pohnchata hai, apni live location batata hai aur delivery proof record karta hai. Farmer aur buyer se chat bhi kar sakta hai.",
+    "Loader transporter ہے: اپنی گاڑی، capacity اور rate خود set کرتا ہے، delivery jobs accept کر کے فصل buyer کے پتے پر پہنچاتا ہے۔");
+  if (roleAsk && has(/(warehouse manager|warehouse wala|godam wala)/)) return tri(lang,
+    "The Warehouse Manager adds his warehouse with city, capacity and storage rate per kg; receives farmers' booking requests; approves or rejects them; and manages the stored stock with its freshness. Approved crops appear in his warehouse stock and can later be picked up from the warehouse when sold.",
+    "Warehouse Manager apna warehouse add karta hai — sheher, capacity aur storage rate per kg ke saath. Farmers ki booking requests use aati hain; wo approve ya reject karta hai aur stored stock ko freshness ke saath manage karta hai. Approve shuda fasal us ke warehouse stock mein aa jati hai aur bikne par loader wahin se utha leta hai.",
+    "Warehouse Manager اپنا warehouse add کرتا ہے، farmers کی booking requests approve یا reject کرتا ہے اور stored stock manage کرتا ہے۔");
+  if (roleAsk && has(/\badmin\b|ایڈمن/)) return tri(lang,
+    "Admin manages the whole system: all users (farmers, buyers, loaders, warehouse managers), warehouses, mandi rates, weather advisories, complaints and support, and overall orders and activity. Admin is hidden from the public site and signs in separately.",
+    "Admin poora system manage karta hai: tamam users (farmers, buyers, loaders, warehouse managers), warehouses, mandi rates, weather advisories, complaints aur support, aur kul orders aur activity. Admin public site se chhupa hota hai aur alag se login karta hai.",
+    "Admin پورا system manage کرتا ہے: تمام users، warehouses، mandi rates، weather advisories اور complaints۔");
+
+  // --- auth ---
+  if (has(/(register|sign ?up|account (kaise )?bana|account banana|رجسٹر|اکاؤنٹ بنانا)/) && has(/(kaise|how|karoon|karun|karna|bana|رجسٹر|کیسے)/)) return tri(lang,
+    "To register: tap Sign Up / Register, choose your role (Farmer, Buyer, Loader or Warehouse Manager), write your name, email, phone, city and password, and submit. Then log in with the same email and password — you will land in your own portal.",
+    "Register karne ka tareeqa: Sign Up / Register dabayein, apna role choose karein (Farmer, Buyer, Loader ya Warehouse Manager), naam, email, phone, sheher aur password likh kar submit karein. Phir usi email aur password se login karein — aap seedha apne portal mein pohnch jayenge.",
+    "Register کرنے کا طریقہ: Sign Up دبائیں، اپنا role منتخب کریں (Farmer، Buyer، Loader یا Warehouse Manager)، نام، email، phone، شہر اور password لکھ کر submit کریں۔ پھر اسی email اور password سے login کریں۔");
+  if (has(/(password bhool|forgot password|password yaad nahi|password reset)/)) return tri(lang,
+    "If you forgot your password, first make sure you are using the same email you registered with and check caps lock. If it still does not work, contact the Admin through support/complaints so your account can be verified and helped — never share your password with anyone.",
+    "Agar password bhool gaye hain to pehle check karein ke wahi email istemal ho raha hai jis se register kiya tha, aur caps lock bhi dekh lein. Phir bhi na chale to support/complaints ke zariye Admin se rabta karein taake account verify karke madad ho sake — apna password kisi ke saath share na karein.",
+    "اگر password بھول گئے ہیں تو وہی email استعمال کریں جس سے register کیا تھا۔ پھر بھی نہ چلے تو support کے ذریعے Admin سے رابطہ کریں۔");
+  if (has(/(login|log in|sign in|لاگ ان)/) && has(/(kaise|how|karoon|karun|hota|nahi ho raha|problem|masla|کیسے)/)) return tri(lang,
+    "To log in: open the Login page, choose your role (Farmer, Buyer, Loader or Warehouse Manager), enter the email and password you registered with, and tap Login — you go straight to your portal. If login fails, check that the role matches your account and the email/password are exactly right; if you have no account yet, register first.",
+    "Login ka tareeqa: Login page kholein, apna role choose karein (Farmer, Buyer, Loader ya Warehouse Manager), register wala email aur password likhein aur Login dabayein — aap seedha apne portal mein pohnch jayenge. Login na ho to check karein ke role aap ke account wala hi hai aur email/password bilkul sahi hain; account na ho to pehle register karein.",
+    "Login کا طریقہ: Login page کھولیں، اپنا role منتخب کریں، register والا email اور password لکھیں اور Login دبائیں۔");
+
+  // --- payment / escrow / refund / charges ---
+  if (has(/(escrow|held|payment.*(kaise|how|hogi|hota|system)|paisay kaise|paise kaise|raqam kaise|jazzcash|easypaisa|cash on delivery|\bcod\b|real payment|asli payment|ادائیگی|رقم کیسے)/)
+    && !has(/(meri payment|my payment|release hui|payment status)/)) return tri(lang,
+    "Payment works on an escrow model: at checkout the buyer chooses JazzCash, Easypaisa, Bank Transfer, Card or Cash on Delivery. The money stays safely HELD with AgriConnect — it does not go to the farmer immediately. The loader delivers the crop, delivery is confirmed, and only then is the payment RELEASED to the farmer. If delivery fails, the money is refunded to the buyer. For live money movement, a JazzCash/Easypaisa merchant account is connected to this same flow.",
+    "Payment escrow model par hoti hai: checkout par buyer JazzCash, Easypaisa, Bank Transfer, Card ya Cash on Delivery choose karta hai. Raqam AgriConnect ke paas mehfooz HELD rehti hai — farmer ko foran nahi jati. Loader fasal pohnchata hai, delivery confirm hoti hai, tab hi payment farmer ko RELEASE hoti hai. Delivery na ho to raqam buyer ko refund ho jati hai. Asli paisay ki movement ke liye isi flow ke saath JazzCash/Easypaisa merchant account connect hota hai.",
+    "ادائیگی escrow model پر ہوتی ہے: buyer JazzCash، Easypaisa، Bank Transfer، Card یا Cash on Delivery منتخب کرتا ہے۔ رقم AgriConnect کے پاس محفوظ HELD رہتی ہے، delivery confirm ہونے پر farmer کو RELEASE ہوتی ہے، اور delivery نہ ہو تو buyer کو refund ہو جاتی ہے۔");
+  if (has(/(refund|cancel.*order|order.*cancel|paisay wapas|paise wapas)/)) return tri(lang,
+    "If an order is cancelled or the delivery cannot be completed, the held payment is refunded to the buyer — that is exactly why the money stays held with AgriConnect until delivery is confirmed, instead of going straight to the farmer.",
+    "Agar order cancel ho jaye ya delivery mukammal na ho sake to held raqam buyer ko refund ho jati hai — yehi wajah hai ke paisa delivery confirm honay tak AgriConnect ke paas held rehta hai, seedha farmer ko nahi jata.",
+    "اگر order cancel ہو جائے یا delivery مکمل نہ ہو تو held رقم buyer کو refund ہو جاتی ہے۔");
+  if (has(/(delivery charges|delivery charge|transport charges|kiraya kitna|delivery fee|loader charges)/)) return tri(lang,
+    "Delivery charges are the loader's own rate: every loader sets his rate per kg, so the transport fee is quantity (kg) × that loader's rate. You see each loader's rate before choosing, in Transport & Loaders and at checkout — ask me \"loader ka rate kya hai\" and I will list the live loaders with their rates.",
+    "Delivery charges loader ka apna rate hota hai: har loader apna rate per kg khud set karta hai, is liye transport fee quantity (kg) × us loader ka rate banti hai. Choose karne se pehle har loader ka rate Transport & Loaders aur checkout par dikhta hai — mujh se \"loader ka rate kya hai\" poochein, main live loaders un ke rates ke saath bata doon ga.",
+    "Delivery charges loader کا اپنا rate ہوتا ہے: transport fee مقدار (kg) × loader کا rate بنتی ہے۔");
+
+  // --- urgent / auto-accept / bid samjhaya ---
+  if (has(/(auto.?accept)/) && has(/(kya|what|kaise|how|hota|matlab)/)) return tri(lang,
+    "Auto-accept is an Urgent Sale setting: the farmer sets a minimum total price in advance. If a buyer's bid reaches that price or more, the order is created automatically — the farmer does not have to wait or press accept. Bids below it still go to the farmer, who can accept any of them himself.",
+    "Auto-accept Urgent Sale ki setting hai: farmer pehle se aik kam-az-kam total price set kar deta hai. Buyer ki boli us price par ya us se zyada aaye to order khud-ba-khud ban jata hai — farmer ko intezaar ya accept dabane ki zaroorat nahi. Us se kam boliyan phir bhi farmer ke paas jati hain, wo khud koi bhi accept kar sakta hai.",
+    "Auto-accept Urgent Sale کی setting ہے: کسان پہلے سے کم از کم total price set کر دیتا ہے، اس قیمت پر یا زیادہ بولی آئے تو order خود بخود بن جاتا ہے۔");
+  if (has(/(urgent sale|urgent sell)/) && has(/(kya|what|kyun|why|kaise|how|hoti|hota|matlab)/) && !has(/(rate|price|kitna|available|live hai|par hai)/)) return tri(lang,
+    "Urgent Sale is for a crop that is spoiling or must sell fast: the farmer marks the listing Urgent, often at a lower price, and can set an auto-accept price so a good bid becomes an order instantly. Example: a crop worth Rs. 10,000 that is going bad can be put on Urgent Sale so it sells quickly for Rs. 3,000–4,000 instead of being wasted.",
+    "Urgent Sale us fasal ke liye hai jo kharab ho rahi ho ya jaldi bikni ho: farmer listing ko Urgent mark karta hai, aksar kam price par, aur auto-accept price set kar sakta hai taake achi boli foran order ban jaye. Misaal: Rs. 10,000 ki fasal kharab ho rahi ho to Urgent Sale par laga kar wo jaldi Rs. 3,000–4,000 mein bik jati hai, zaya honay ki bajaye.",
+    "Urgent Sale اس فصل کے لیے ہے جو خراب ہو رہی ہو یا جلدی بکنی ہو: کسان listing کو Urgent mark کرتا ہے اور auto-accept price set کر سکتا ہے تاکہ اچھی بولی فوراً order بن جائے۔");
+  if (has(/(bid|boli|بولی)/) && has(/(3|4|\bkai\b|many|multiple|kitne bande|sab bid|farmer.*(marzi|choose|kis ko|kisko)|kisko sell|kis ko sell)/)) return tri(lang,
+    "Yes — many buyers can bid on the same crop. All bids reach the farmer's Live Bids with each buyer's price and quantity, and it is entirely the farmer's choice: he accepts the bid he likes and rejects the rest. Accepting creates the order and a delivery job for a loader. Only on Urgent Sale with auto-accept does a bid at or above the set price become an order automatically.",
+    "Ji haan — aik hi fasal par kai buyers boli laga sakte hain. Saari boliyan farmer ke Live Bids mein aati hain, har buyer ki price aur quantity ke saath, aur farmer ki poori marzi hai: jis ki boli pasand aaye use accept kare, baaki reject. Accept hote hi order ban jata hai aur loader ko delivery job jati hai. Sirf Urgent Sale par auto-accept price ya us se zyada ki boli khud order ban jati hai.",
+    "جی ہاں — ایک ہی فصل پر کئی buyers بولی لگا سکتے ہیں۔ ساری بولیاں farmer کے Live Bids میں آتی ہیں اور farmer کی مرضی ہے جس کی بولی پسند آئے اسے accept کرے۔");
+  if (has(/(delivery kaise|delivery hoti|order ke baad kya|order ke bad|pohnchta kaise|pohnchti kaise)/)) return tri(lang,
+    "After the order is confirmed, a delivery job is created. The buyer chooses a loader (or a loader accepts the job), the loader picks the crop up from the farmer's farm — or from the warehouse if the crop was stored there — delivers it to the buyer's address, updates his live location on the way, and records delivery proof. Then the held payment is released to the farmer.",
+    "Order confirm honay ke baad delivery job banti hai. Buyer loader choose karta hai (ya loader job accept karta hai), loader fasal farmer ke farm se uthata hai — ya warehouse se, agar fasal wahan stored thi — buyer ke address par pohnchata hai, raaste mein apni live location batata hai aur delivery proof record karta hai. Phir held payment farmer ko release ho jati hai.",
+    "Order confirm ہونے کے بعد delivery job بنتی ہے، loader فصل farm یا warehouse سے اٹھا کر buyer کے پتے پر پہنچاتا ہے، پھر held payment farmer کو release ہو جاتی ہے۔");
+  if (has(/(loader.*(kaise mangwa|mangwana|hire|request kar|choose kar|book kar)|hire.*loader|request.*loader)/)) return tri(lang,
+    "To get a loader: open Transport & Loaders in the Buyer portal (Loaders in the Farmer portal), see every loader with his vehicle, capacity and rate per kg, and tap Request this Loader — or choose the loader at checkout / in My Orders. The loader accepts or rejects the request, and once accepted he picks the crop up and delivers it. Ask me \"loader ka rate kya hai\" for the live list with rates.",
+    "Loader mangwane ka tareeqa: Buyer portal mein Transport & Loaders kholein (Farmer portal mein Loaders), har loader gaari, capacity aur rate per kg ke saath dikhta hai — Request this Loader dabayein, ya checkout / My Orders mein loader choose karein. Loader request accept ya reject karta hai; accept ho jaye to wo fasal utha kar pohncha deta hai. Live list rates ke saath chahiye to poochein: \"loader ka rate kya hai\".",
+    "Loader منگوانے کا طریقہ: Transport & Loaders کھولیں، ہر loader کا rate دیکھ کر Request this Loader دبائیں۔");
+  if (has(/(loader.*(rate|price) (kaise|set)|apna rate set|rate set karna loader)/)) return tri(lang,
+    "A loader sets his own rate in the Loader portal: vehicle type, vehicle capacity (kg), service areas and rate per kg. As soon as he saves it, he appears to farmers and buyers with that rate and can receive transport requests.",
+    "Loader apna rate Loader portal mein khud set karta hai: gaari ki type, capacity (kg), service areas aur rate per kg. Save karte hi wo farmers aur buyers ko us rate ke saath dikhne lagta hai aur transport requests mil sakti hain.",
+    "Loader اپنا rate Loader portal میں خود set کرتا ہے: گاڑی، capacity اور rate per kg۔");
+  if (has(/(warehouse booking|booking kaise|book kaise|godam book|warehouse book)/) && has(/(kaise|how|hoti|karoon|karun|karna|tareeqa)/)) return tri(lang,
+    "Warehouse booking: in the Farmer portal open Warehouse Booking — every warehouse shows with city, free space and storage rate. Choose the warehouse, your crop, quantity (kg) and dates, and send the booking request. It reaches that Warehouse Manager, who approves or rejects it; on approval the crop is added to the warehouse stock and you see Approved under My Bookings.",
+    "Warehouse booking is tarah hoti hai: Farmer portal mein Warehouse Booking kholein — har warehouse sheher, khaali jagah aur storage rate ke saath dikhta hai. Warehouse, apni fasal, quantity (kg) aur dates choose karke booking request bhejein. Wo usi Warehouse Manager ke paas jati hai, wo approve ya reject karta hai; approve honay par fasal warehouse stock mein add ho jati hai aur aap ko My Bookings mein Approved dikhta hai.",
+    "Warehouse booking: Farmer portal میں Warehouse Booking کھولیں، warehouse، فصل، مقدار اور dates منتخب کر کے request بھیجیں۔ Manager approve کرے تو فصل stock میں add ہو جاتی ہے۔");
+  if (has(/(warehouse.*(add|banana|register kar)|apna warehouse|warehouse manager.*(add|kaise))/)) return tri(lang,
+    "A Warehouse Manager adds his warehouse from the Warehouse portal: name, city, address, capacity (kg), storage rate per kg and phone. Once added, it shows to farmers in the booking list with its free space and rate, and booking requests reach the manager to approve or reject.",
+    "Warehouse Manager apna warehouse Warehouse portal se add karta hai: naam, sheher, address, capacity (kg), storage rate per kg aur phone. Add hote hi wo farmers ko booking list mein khaali jagah aur rate ke saath dikhta hai, aur booking requests manager ke paas approve/reject ke liye aati hain.",
+    "Warehouse Manager اپنا warehouse Warehouse portal سے add کرتا ہے — نام، شہر، capacity اور storage rate کے ساتھ۔");
+  if (has(/(notification|khabar kaise milti|pata kaise chalega)/) && has(/(bid|order|accept|kaise|notification)/)) return tri(lang,
+    "Notifications come inside your portal: when a bid is placed or accepted, an order is confirmed, a loader is requested or accepts, a booking is approved, or payment is released — the concerned farmer, buyer, loader or warehouse manager gets a notification right away.",
+    "Notifications aap ke portal ke andar aati hain: boli lage ya accept ho, order confirm ho, loader request aaye ya accept ho, booking approve ho, ya payment release ho — mutaliqa farmer, buyer, loader ya warehouse manager ko foran notification mil jati hai.",
+    "Notifications portal کے اندر آتی ہیں: بولی، order، loader request، booking یا payment release پر فوراً خبر مل جاتی ہے۔");
+  if (has(/(rating|review|star)/) && has(/(farmer|buyer|loader|kaise|pata|check)/)) return tri(lang,
+    "After a completed order, users can rate each other with stars and a comment. A farmer's rating shows on his listings in the Marketplace, so a buyer can check it before buying — and a verified badge shows the Admin has checked that user.",
+    "Order mukammal honay ke baad users aik dusre ko stars aur comment se rating de sakte hain. Farmer ki rating us ki Marketplace listings par dikhti hai, taake buyer khareedne se pehle check kar sake — aur verified badge ka matlab hai Admin ne us user ko check kiya hai.",
+    "Order مکمل ہونے کے بعد users ایک دوسرے کو stars سے rating دے سکتے ہیں؛ farmer کی rating اس کی listings پر دکھتی ہے۔");
+  if (has(/(complaint|shikayat|support kahan|masla report|report karna)/)) return tri(lang,
+    "For a complaint or support: file it from your portal's support/complaints section with a subject and message. It reaches the Admin, who replies and resolves it — you see the reply in your portal.",
+    "Shikayat ya support ke liye: apne portal ke support/complaints section se subject aur message likh kar complaint bhejein. Wo Admin ke paas jati hai, Admin jawab de kar resolve karta hai — jawab aap ko apne portal mein dikhta hai.",
+    "شکایت کے لیے portal کے support/complaints section سے complaint بھیجیں، وہ Admin کے پاس جاتی ہے۔");
+  if (has(/(favourite|favorite|price alert|alert lagana)/)) return tri(lang,
+    "In the Buyer portal, Favourites & Alerts lets you save crops you like and set a price alert: choose a crop and your maximum price per kg, and you are notified when a farmer lists it at or below that price.",
+    "Buyer portal mein Favourites & Alerts se aap pasandeeda faslein save kar sakte hain aur price alert laga sakte hain: fasal aur apni zyada-se-zyada price per kg choose karein, jab koi farmer us price par ya kam mein list kare to aap ko notification mil jati hai.",
+    "Buyer portal میں Favourites & Alerts سے price alert لگایا جا سکتا ہے۔");
+
+  // --- tech definitions ---
+  const TECH = [
+    [/(react)/, "React is a JavaScript library for building user interfaces from reusable components. Each part of the screen — a crop card, a button, a portal menu — is a component, and when data changes React updates only the part that changed. AgriConnect's screens are built with React through Next.js.",
+      "React JavaScript ki library hai jis se user interface chhote reusable components se banta hai. Screen ka har hissa — crop card, button, portal menu — aik component hota hai, aur data badle to React sirf wahi hissa update karta hai. AgriConnect ki screens Next.js ke zariye React se bani hain.",
+      "React JavaScript کی library ہے جس سے user interface reusable components سے بنتا ہے۔"],
+    [/(next\.?js|nextjs)/, "Next.js is a React framework that builds the frontend pages and the backend API routes in one JavaScript project, with server-side rendering for fast loading. AgriConnect is built in Next.js (JavaScript only) and deployed on Vercel.",
+      "Next.js React ka framework hai jo frontend pages aur backend API routes aik hi JavaScript project mein banata hai, server-side rendering ke saath taake pages tez khulein. AgriConnect Next.js (sirf JavaScript) mein bana hai aur Vercel par deploy hai.",
+      "Next.js React کا framework ہے جو frontend اور backend API routes ایک ہی JavaScript project میں بناتا ہے۔ AgriConnect اسی میں بنا ہے۔"],
+    [/(node\.?js|nodejs)/, "Node.js lets JavaScript run on the server, outside the browser — so the same language builds the website and its backend APIs. AgriConnect's Next.js backend runs on Node.js.",
+      "Node.js JavaScript ko browser se bahar, server par chalata hai — is liye aik hi language website bhi banati hai aur us ki backend APIs bhi. AgriConnect ka Next.js backend Node.js par chalta hai.",
+      "Node.js JavaScript کو server پر چلاتا ہے۔"],
+    [/(mongodb|mongo db)/, "MongoDB is a NoSQL database that stores data as flexible JSON-like documents instead of fixed tables. AgriConnect uses MongoDB Atlas (the cloud version) for users, listings, bids, orders, warehouses, loaders and mandi rates.",
+      "MongoDB aik NoSQL database hai jo data ko fixed tables ki bajaye flexible JSON-jaisi documents mein store karta hai. AgriConnect MongoDB Atlas (cloud version) istemal karta hai — users, listings, bids, orders, warehouses, loaders aur mandi rates ke liye.",
+      "MongoDB ایک NoSQL database ہے جو data کو JSON جیسی documents میں store کرتا ہے۔ AgriConnect MongoDB Atlas استعمال کرتا ہے۔"],
+    [/(backend|back end)/, "The backend is the server side of an app: it handles login, database, business rules and APIs — everything the user does not see but everything depends on. In AgriConnect the backend is Next.js API routes with MongoDB Atlas: bids, orders, escrow payment status and notifications all run there.",
+      "Backend app ka server wala hissa hai: login, database, business rules aur APIs — jo user ko dikhta nahi lekin sab kuch usi par chalta hai. AgriConnect mein backend Next.js API routes aur MongoDB Atlas hai: bids, orders, escrow payment status aur notifications sab wahin chalte hain.",
+      "Backend app کا server والا حصہ ہے: login، database، business rules اور APIs۔"],
+    [/(frontend|front end)/, "The frontend is what the user sees and touches: pages, buttons, forms and design, running in the browser. AgriConnect's frontend is React/Next.js — homepage, Marketplace and the five portals.",
+      "Frontend wo hai jo user dekhta aur chhoota hai: pages, buttons, forms aur design, jo browser mein chalta hai. AgriConnect ka frontend React/Next.js hai — homepage, Marketplace aur paanchon portals.",
+      "Frontend وہ ہے جو user دیکھتا ہے: pages، buttons، forms اور design۔"],
+    [/\bapi\b/, "An API (Application Programming Interface) is how two software parts talk: the frontend sends a request (for example \"give me the crop listings\") and the backend sends back a response with the data, usually in JSON. AgriConnect's portals talk to its Next.js API routes this way.",
+      "API (Application Programming Interface) do software hisson ke baat karne ka tareeqa hai: frontend request bhejta hai (masalan \"crop listings do\") aur backend data ke saath response bhejta hai, aam tor par JSON mein. AgriConnect ke portals isi tarah us ki Next.js API routes se baat karte hain.",
+      "API دو software حصوں کے بات کرنے کا طریقہ ہے: frontend request بھیجتا ہے اور backend data کے ساتھ response دیتا ہے۔"],
+    [/(html|css)/, "HTML gives a web page its structure (headings, paragraphs, buttons, forms), and CSS gives it style (colours, spacing, layout, responsive design for phones). JavaScript then adds behaviour. AgriConnect uses all three through Next.js and Tailwind CSS.",
+      "HTML web page ko structure deta hai (headings, paragraphs, buttons, forms), aur CSS use style deta hai (rang, spacing, layout, phone ke liye responsive design). Phir JavaScript us mein behaviour lata hai. AgriConnect teeno Next.js aur Tailwind CSS ke zariye istemal karta hai.",
+      "HTML page کو structure دیتا ہے اور CSS اسے style — رنگ، spacing اور layout۔"],
+    [/(usestate|useeffect|hooks?)/, "In React, useState stores a component's changing data (like what you typed in a search box) and re-renders when it changes; useEffect runs side work after rendering, like fetching listings from the API. Together they are called Hooks.",
+      "React mein useState component ka badalta hua data rakhta hai (jaise search box mein likhi baat) aur badalne par screen update karta hai; useEffect rendering ke baad side kaam karta hai, jaise API se listings lana. Dono ko Hooks kehte hain.",
+      "React میں useState بدلتا ہوا data رکھتا ہے اور useEffect API سے data لانے جیسا کام کرتا ہے۔"],
+    [/(github|git\b)/, "Git tracks every change in code, and GitHub hosts that code online so it is backed up, shareable and deployable. AgriConnect's code is on GitHub, and Vercel deploys it live from there.",
+      "Git code ki har tabdeeli ko track karta hai, aur GitHub us code ko online rakhta hai taake wo mehfooz, shareable aur deployable ho. AgriConnect ka code GitHub par hai aur Vercel wahin se use live deploy karta hai.",
+      "GitHub code کو online رکھتا ہے؛ AgriConnect کا code وہیں ہے اور Vercel وہیں سے deploy کرتا ہے۔"],
+    [/(responsive)/, "A responsive website adjusts its layout to the screen size — the same page looks right on a phone, tablet and computer, with no sideways scrolling and tappable buttons. AgriConnect is built phone-first responsive.",
+      "Responsive website apna layout screen size ke hisaab se badal leti hai — wahi page phone, tablet aur computer par sahi dikhta hai, baghair side scroll ke aur asaan tappable buttons ke saath. AgriConnect phone-first responsive bana hai.",
+      "Responsive website اپنا layout screen کے حساب سے بدل لیتی ہے — phone اور computer دونوں پر صحیح دکھتی ہے۔"],
+    [/(json)/, "JSON is a simple text format for exchanging data between frontend and backend, like {\"crop\": \"Wheat\", \"pricePerKg\": 34}. APIs and MongoDB documents both use this shape.",
+      "JSON frontend aur backend ke darmiyan data bhejne ka asaan text format hai, jaise {\"crop\": \"Wheat\", \"pricePerKg\": 34}. APIs aur MongoDB documents dono yehi shakal istemal karte hain.",
+      "JSON data بھیجنے کا آسان text format ہے۔"],
+    [/(jwt|token)/, "A JWT (JSON Web Token) is a signed digital pass the server gives you at login. Your browser sends it with each request so the server knows who you are and which portal is yours, without asking your password again. AgriConnect keeps it in a secure httpOnly cookie.",
+      "JWT (JSON Web Token) aik signed digital pass hai jo server login par deta hai. Browser har request ke saath use bhejta hai taake server ko pata ho aap kaun hain aur konsa portal aap ka hai, baghair dobara password maange. AgriConnect use secure httpOnly cookie mein rakhta hai.",
+      "JWT login پر ملنے والا signed digital pass ہے جس سے server آپ کو پہچانتا ہے۔"],
+    [/(cloudinary)/, "Cloudinary is a cloud service for storing and delivering images. AgriConnect uses it for crop photos farmers upload with their listings.",
+      "Cloudinary images store aur deliver karne ki cloud service hai. AgriConnect use farmers ki upload ki hui fasal ki photos ke liye istemal karta hai.",
+      "Cloudinary images store کرنے کی cloud service ہے۔"],
+    [/(tailwind)/, "Tailwind CSS is a utility-first CSS framework: instead of writing long custom CSS, you style elements with small classes like flex, p-4 and text-green-800 directly in the markup. AgriConnect's design uses Tailwind.",
+      "Tailwind CSS utility-first CSS framework hai: lambi custom CSS likhne ki bajaye chhoti classes — flex, p-4, text-green-800 — seedha markup mein laga kar design banta hai. AgriConnect ka design Tailwind se hai.",
+      "Tailwind CSS چھوٹی utility classes سے design بنانے کا framework ہے۔"],
+  ];
+  if (has(/(frontend|front end)/) && has(/(backend|back end)/)) return tri(lang,
+    "Frontend is what the user sees (pages, buttons, design in the browser); backend is the server side (login, database, rules, APIs). In AgriConnect, React/Next.js pages are the frontend and Next.js API routes with MongoDB Atlas are the backend.",
+    "Frontend wo hai jo user dekhta hai (pages, buttons, design browser mein); backend server wala hissa hai (login, database, rules, APIs). AgriConnect mein React/Next.js pages frontend hain aur Next.js API routes MongoDB Atlas ke saath backend hain.",
+    "Frontend وہ ہے جو user دیکھتا ہے؛ backend server والا حصہ ہے — login، database اور APIs۔");
+  if (has(/(usestate|useeffect)/)) return tri(lang,
+    "In React, useState stores a component's changing data (like what you typed in a search box) and re-renders when it changes; useEffect runs side work after rendering, like fetching listings from the API. Together they are called Hooks.",
+    "React mein useState component ka badalta hua data rakhta hai (jaise search box mein likhi baat) aur badalne par screen update karta hai; useEffect rendering ke baad side kaam karta hai, jaise API se listings lana. Dono ko Hooks kehte hain.",
+    "React میں useState بدلتا ہوا data رکھتا ہے اور useEffect API سے data لانے جیسا کام کرتا ہے۔");
+  for (const [re, en, roman, ur] of TECH) {
+    if (has(re) && has(/(kya|what|farq|difference|explain|samjhao|matlab|hota|hoti|hai\?|use hota|istemal)/)) return tri(lang, en, roman, ur);
+  }
+  if (has(/(frontend|front end)/) && has(/(backend|back end)/)) return tri(lang,
+    "Frontend is what the user sees (pages, buttons, design in the browser); backend is the server side (login, database, rules, APIs). In AgriConnect, React/Next.js pages are the frontend and Next.js API routes with MongoDB Atlas are the backend.",
+    "Frontend wo hai jo user dekhta hai (pages, buttons, design browser mein); backend server wala hissa hai (login, database, rules, APIs). AgriConnect mein React/Next.js pages frontend hain aur Next.js API routes MongoDB Atlas ke saath backend hain.",
+    "Frontend وہ ہے جو user دیکھتا ہے؛ backend server والا حصہ ہے — login، database اور APIs۔");
+
+  // --- farming concepts ---
+  if (has(/(rabi|kharif)/) && has(/(farq|kya|difference|matlab|season)/)) return tri(lang,
+    "Rabi crops are sown in winter (October–December) and harvested in spring (March–May) — wheat, mustard, chickpeas, potatoes, onions. Kharif crops are sown in summer/monsoon (April–July) and harvested in autumn (September–December) — rice, cotton, sugarcane, maize, chillies.",
+    "Rabi faslein sardiyon mein boi jati hain (October–December) aur bahar mein katti hain (March–May) — gandum, sarson, chana, aloo, pyaz. Kharif faslein garmiyon/monsoon mein boi jati hain (April–July) aur khazan mein katti hain (September–December) — chawal, kapas, ganna, makai, mirch.",
+    "ربیع فصلیں سردیوں میں بوئی جاتی ہیں اور بہار میں کٹتی ہیں — گندم، سرسوں، چنا۔ خریف فصلیں گرمیوں میں بوئی جاتی ہیں اور خزاں میں کٹتی ہیں — چاول، کپاس، گنا، مکئی۔");
+  if (has(/(urea|khaad|fertilizer|dap)/) && has(/(kab|kaise|when|how|deni|dein|dalni|gandum|fasal)/)) return tri(lang,
+    "Urea (nitrogen) is given in split doses, not all at once: for wheat, part at sowing with DAP and the rest with the first and second irrigation, when the crop is actively growing. Never throw urea on dry soil without water following, and base the total dose on a soil test — excess urea makes the crop fall over (lodging) and wastes money.",
+    "Urea (nitrogen) kishton mein di jati hai, aik saath nahi: gandum ko kuch bonaai par DAP ke saath aur baqi pehle aur dusre pani ke saath, jab fasal tezi se barh rahi ho. Khushk mitti par urea daal kar pani na dena ghalat hai, aur kul miqdaar mitti ke test par rakhein — zyada urea se fasal gir jati hai (lodging) aur paisa zaya hota hai.",
+    "Urea قسطوں میں دی جاتی ہے: گندم کو کچھ بوائی پر DAP کے ساتھ اور باقی پہلے اور دوسرے پانی کے ساتھ۔");
+  if (has(/(drip irrigation|drip system|qatrah qatrah)/)) return tri(lang,
+    "Drip irrigation gives water drop by drop directly at each plant's roots through small pipes and emitters. It saves a lot of water compared with flood irrigation, reduces weeds, and suits vegetables and orchards — the setup cost is higher, but water and fertiliser use drop sharply.",
+    "Drip irrigation mein pani boond boond seedha har poday ki jarron tak chhoti pipes aur emitters se pohnchta hai. Flood irrigation ke muqable mein bohat pani bachta hai, jari bootiyan kam hoti hain, aur ye sabziyon aur baghon ke liye behtareen hai — setup mehnga hai lekin pani aur khaad ka istemal bohat kam ho jata hai.",
+    "Drip irrigation میں پانی بوند بوند سیدھا پودے کی جڑوں تک پہنچتا ہے اور بہت پانی بچتا ہے۔");
+  if (has(/(mitti ka test|soil test|mitti test)/)) return tri(lang,
+    "A soil test tells you exactly what your soil lacks — nitrogen, phosphorus, potash, pH and salinity — so you buy only the fertiliser your crop actually needs. Guessing wastes money on the wrong khaad and still leaves the crop hungry; a test before sowing is one of the cheapest ways to raise yield.",
+    "Mitti ka test batata hai ke aap ki mitti mein kis cheez ki kami hai — nitrogen, phosphorus, potash, pH aur namkiyaat — taake aap sirf wahi khaad khareedein jis ki fasal ko asal zaroorat hai. Andazay se ghalat khaad par paisa zaya hota hai aur fasal phir bhi bhooki rehti hai; bonaai se pehle test paidawar barhane ka sab se sasta tareeqa hai.",
+    "مٹی کا test بتاتا ہے کہ مٹی میں کس چیز کی کمی ہے تاکہ صرف ضرورت کی کھاد خریدی جائے۔");
+  if (has(/(organic farming|organic kheti|qudrati kheti)/)) return tri(lang,
+    "Organic farming grows crops without synthetic fertilisers and pesticides, using compost, green manure, crop rotation and natural pest control instead. It protects soil and health and can earn a premium price, but yields are often lower at first and it needs more labour and patience.",
+    "Organic farming mein faslein masnooi khaad aur keera-kush dawaon ke baghair ugayi jati hain — compost, sabz khaad, crop rotation aur qudrati keera control se. Mitti aur sehat mehfooz rehti hai aur price bhi behtar mil sakti hai, lekin shuru mein paidawar aksar kam hoti hai aur mehnat zyada lagti hai.",
+    "Organic farming میں فصلیں مصنوعی کھاد اور دواؤں کے بغیر اگائی جاتی ہیں۔");
+  if (has(/(greenhouse|tunnel farming|tunnel kheti)/)) return tri(lang,
+    "Greenhouse / tunnel farming grows crops inside a covered structure where temperature and humidity are controlled, so off-season vegetables (tomato, cucumber, capsicum) can be grown and sold at high prices. It needs investment and careful management of ventilation and disease.",
+    "Greenhouse / tunnel farming mein faslein dhake hue dhanchay ke andar ugayi jati hain jahan temperature aur nami control hoti hai, is liye be-mausam sabziyan (tamatar, kheera, shimla mirch) uga kar mehngi bechi ja sakti hain. Is mein sarmaya aur hawa/bimari ki ehtiyat se dekh bhaal chahiye.",
+    "Greenhouse / tunnel farming میں فصلیں ڈھکے ڈھانچے میں اگائی جاتی ہیں جہاں درجہ حرارت control ہوتا ہے۔");
+  if (has(/(keera|pest|bimari.*fasal|fasal.*bimari|spray kab)/) && has(/(kaise|kab|control|bacha|ilaaj|spray)/)) return tri(lang,
+    "For pests and disease: inspect the crop regularly, remove badly affected plants, keep the field clean, rotate crops, and spray only when the pest crosses the economic threshold — with the right medicine, right dose, and protective gear. Spraying blindly wastes money and builds resistance.",
+    "Keeron aur bimari ke liye: fasal ki baqaida nigrani karein, zyada mutasir poday nikaal dein, khet saaf rakhein, crop rotation karein, aur spray sirf tab karein jab keera nuqsan ki had paar kare — sahi dawa, sahi miqdaar aur hifazati libaas ke saath. Andha-dhund spray paisa zaya karta hai aur keeron mein resistance paida karta hai.",
+    "کیڑوں اور بیماری کے لیے فصل کی باقاعدہ نگرانی کریں اور spray صرف ضرورت پر کریں۔");
+
+  // --- Pakistan / general knowledge ---
+  const GK = [
+    [/(soobay|soobe|provinces|province kitne)/, "Pakistan has four provinces: Punjab, Sindh, Khyber Pakhtunkhwa and Balochistan — plus Gilgit-Baltistan, Azad Kashmir and the Islamabad Capital Territory.",
+      "Pakistan ke chaar soobay hain: Punjab, Sindh, Khyber Pakhtunkhwa aur Balochistan — is ke ilawa Gilgit-Baltistan, Azad Kashmir aur Islamabad Capital Territory hai.",
+      "پاکستان کے چار صوبے ہیں: پنجاب، سندھ، خیبر پختونخوا اور بلوچستان۔"],
+    [/(sab se lambi nadi|largest river|longest river)/, "The Indus (Darya-e-Sindh) is Pakistan's longest river, flowing about 3,180 km from the Himalayas to the Arabian Sea near Thatta.",
+      "Darya-e-Sindh (Indus) Pakistan ki sab se lambi nadi hai, taqreeban 3,180 km — Himalaya se nikal kar Thatta ke paas Arabi Samandar mein girti hai.",
+      "دریائے سندھ پاکستان کی سب سے لمبی ندی ہے۔"],
+    [/\bk2\b|k-2/, "K2 is in the Karakoram range in Gilgit-Baltistan, on the Pakistan–China border. At 8,611 metres it is the second-highest mountain on Earth, after Mount Everest.",
+      "K2 Gilgit-Baltistan mein Karakoram ke silsile mein hai, Pakistan–China sarhad par. 8,611 metre unchi ye duniya ki dusri sab se unchi choti hai, Mount Everest ke baad.",
+      "K2 گلگت بلتستان میں قراقرم کے سلسلے میں ہے، 8,611 میٹر اونچی — دنیا کی دوسری سب سے اونچی چوٹی۔"],
+    [/(qaumi janwar|national animal)/, "Pakistan's national animal is the Markhor, a wild mountain goat with spiral horns, found in the northern mountains.",
+      "Pakistan ka qaumi janwar Markhor hai — ghumao-daar seengon wala pahari bakra, jo shumali paharon mein paya jata hai.",
+      "پاکستان کا قومی جانور مارخور ہے۔"],
+    [/(qaumi phool|national flower)/, "Pakistan's national flower is Jasmine (Chambeli).",
+      "Pakistan ka qaumi phool Chambeli (Jasmine) hai.",
+      "پاکستان کا قومی پھول چنبیلی ہے۔"],
+    [/(qaumi khel|national sport|national game)/, "Pakistan's national sport is field hockey.",
+      "Pakistan ka qaumi khel hockey hai.",
+      "پاکستان کا قومی کھیل ہاکی ہے۔"],
+    [/(sab se bara mulk|largest country|biggest country)/, "Russia is the largest country in the world by area.",
+      "Duniya ka sab se bara mulk (raqbe ke hisaab se) Russia hai.",
+      "دنیا کا سب سے بڑا ملک روس ہے۔"],
+    [/(sab se unchi choti|highest mountain|tallest mountain)/, "Mount Everest, in the Himalayas on the Nepal–China border, is Earth's highest mountain at about 8,849 metres.",
+      "Mount Everest, Himalaya mein Nepal–China sarhad par, zameen ki sab se unchi choti hai — taqreeban 8,849 metre.",
+      "Mount Everest زمین کی سب سے اونچی چوٹی ہے۔"],
+    [/(pani ka formula|formula of water|water formula)/, "The chemical formula of water is H2O — two hydrogen atoms and one oxygen atom.",
+      "Pani ka chemical formula H2O hai — do hydrogen atoms aur aik oxygen atom.",
+      "پانی کا کیمیائی فارمولا H2O ہے۔"],
+    [/(gravity|kashish)/, "Gravity is the force that pulls objects toward each other. Earth's gravity pulls us and everything around us toward its centre — that is why things fall down, and why the Earth stays in orbit around the Sun instead of flying away.",
+      "Gravity (kashish) wo quwwat hai jo cheezon ko aik dusre ki taraf kheenchti hai. Zameen ki gravity hamein aur har cheez ko apne markaz ki taraf kheenchti hai — is liye cheezein neeche girti hain, aur is liye Zameen Sooraj ke gird orbit mein rehti hai, door nahi ur jati.",
+      "Gravity (کشش) وہ قوت ہے جو چیزوں کو ایک دوسرے کی طرف کھینچتی ہے۔"],
+    [/(allama iqbal|iqbal kaun)/, "Allama Muhammad Iqbal (1877–1938) was a poet and philosopher, called the Poet of the East (Shair-e-Mashriq) and Hakeem-ul-Ummat. His Allahabad Address of 1930 gave the idea of a separate Muslim state that became Pakistan.",
+      "Allama Muhammad Iqbal (1877–1938) shair aur falsafi the — Shair-e-Mashriq aur Hakeem-ul-Ummat kehlate hain. Un ke 1930 ke Khutba-e-Allahabad ne alag Muslim riyasat ka tasavvur diya jo Pakistan bana.",
+      "علامہ محمد اقبال شاعر اور فلسفی تھے — شاعرِ مشرق کہلاتے ہیں۔"],
+    [/(quaid|jinnah)/, "Quaid-e-Azam Muhammad Ali Jinnah (1876–1948) was the founder of Pakistan. Under his leadership the Muslims of British India achieved a separate homeland on 14 August 1947.",
+      "Quaid-e-Azam Muhammad Ali Jinnah (1876–1948) Pakistan ke baani hain. Un ki qayadat mein Bartanvi Hind ke Musalmanon ko 14 August 1947 ko alag watan mila.",
+      "قائداعظم محمد علی جناح پاکستان کے بانی ہیں۔"],
+    [/(urdu zaban|urdu language|urdu kis)/, "Urdu is Pakistan's national language, written in the Nastaliq script, with roots in the languages of the subcontinent and vocabulary from Arabic, Persian and Turkish.",
+      "Urdu Pakistan ki qaumi zaban hai, Nastaliq rasm-ul-khat mein likhi jati hai; is ki jarrein bar-e-sagheer ki zabanon mein hain aur alfaaz Arabi, Farsi aur Turki se aaye hain.",
+      "اردو پاکستان کی قومی زبان ہے، نستعلیق رسم الخط میں لکھی جاتی ہے۔"],
+    [/(cricket.*(team|pakistan)|pakistan cricket)/, "Pakistan's cricket team is one of the major international teams — World Cup winners in 1992 under Imran Khan and T20 World Cup winners in 2009. For a live match score I do not have a live feed here, so I will not guess a score.",
+      "Pakistan ki cricket team duniya ki bari teams mein se hai — 1992 mein Imran Khan ki qayadat mein World Cup aur 2009 mein T20 World Cup jeeta. Live match ka score mere paas yahan live feed se nahi aata, is liye andazay se score nahi bataoon ga.",
+      "پاکستان کی کرکٹ ٹیم نے 1992 میں ورلڈ کپ جیتا تھا۔ Live score میرے پاس یہاں نہیں آتا۔"],
+    [/(score bata|match ka score|live score)/, "I do not have a live sports feed inside AgriConnect, so I cannot give a live match score — and I will not invent one. Ask me anything about crops, prices, orders or general knowledge and I will answer right away.",
+      "Mere paas AgriConnect ke andar live sports feed nahi hai, is liye live match ka score nahi de sakta — aur andazay se score invent bhi nahi karoon ga. Fasal, price, order ya aam maloomat ka koi sawal poochein, foran jawab doon ga.",
+      "میرے پاس live sports feed نہیں ہے، اس لیے live score نہیں دے سکتا۔"],
+  ];
+  for (const [re, en, roman, ur] of GK) if (has(re)) return tri(lang, en, roman, ur);
+
+  // --- maths / units ---
+  const pct = q.match(/(\d+(?:\.\d+)?)\s*(?:ka|of)\s*(\d+(?:\.\d+)?)\s*(?:percent|%|feesad)/) || q.match(/(\d+(?:\.\d+)?)\s*(?:percent|%|feesad)\s*(?:of|ka)\s*(\d+(?:\.\d+)?)/);
+  if (pct) {
+    const a = Number(pct[1]); const b = Number(pct[2]);
+    const isFirstBase = /ka|of/.test(q.slice(q.indexOf(pct[1]) + pct[1].length, q.indexOf(pct[1]) + pct[1].length + 6));
+    const val = isFirstBase ? (a * b) / 100 : (a / 100) * b;
+    return `${pct[0].trim()} = ${Math.round(val * 100) / 100}`;
+  }
+  if (has(/(maund|mann\b)/) && has(/(kg|kilo|kitne|kitna)/)) return tri(lang,
+    "One maund = 40 kg. So 10 maund = 400 kg, and a price of Rs. 34/kg means Rs. 1,360 per maund.",
+    "Aik maund = 40 kg. Is liye 10 maund = 400 kg, aur Rs. 34/kg ki price ka matlab hai Rs. 1,360 per maund.",
+    "ایک من = 40 کلو۔");
+  if (has(/(acre|ekar)/) && has(/(kanal|kitne|kitna)/)) return tri(lang,
+    "One acre = 8 kanal = 4,840 square yards (about 4,047 square metres). One kanal = 20 marla.",
+    "Aik acre (ekar) = 8 kanal = 4,840 square yards (taqreeban 4,047 square metre). Aik kanal = 20 marla.",
+    "ایک ایکڑ = 8 کنال۔");
+  if (has(/(aaj konsa din|aaj ka din|what day is|today.*day|konsa din hai aaj)/)) {
+    const days = ["Sunday (Itwaar)", "Monday (Peer)", "Tuesday (Mangal)", "Wednesday (Budh)", "Thursday (Jumerat)", "Friday (Jumma)", "Saturday (Hafta)"];
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Karachi" }));
+    return tri(lang, `Today is ${days[now.getDay()]}.`, `Aaj ${days[now.getDay()]} hai.`, `آج ${days[now.getDay()]} ہے۔`);
+  }
+  if (has(/(time kya|waqt kya|kitne baje|what time)/)) {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Karachi" }));
+    const t = now.toLocaleTimeString("en-PK", { hour: "numeric", minute: "2-digit", hour12: true });
+    return tri(lang, `It is ${t} in Pakistan right now.`, `Pakistan mein is waqt ${t} baje hain.`, `پاکستان میں اس وقت ${t} بجے ہیں۔`);
+  }
+
+  // --- casual / life ---
+  if (has(/(motivate|motivation|dil nahi lagta|parhai.*dil|hosla)/)) return tri(lang,
+    "Remember why you started: one focused hour daily beats ten distracted hours. Put the phone away, finish one small task, and tick it off — small wins build the habit, and the habit builds the result. You are closer than you think; keep going.",
+    "Yaad karein aap ne shuru kyun kiya tha: roz ka aik focused ghanta das distracted ghanton se behtar hai. Phone door rakhein, aik chhota kaam mukammal karein aur use tick kar dein — chhoti kamiyabiyan aadat banati hain, aur aadat natija banati hai. Aap soch se zyada qareeb hain; lage rahein.",
+    "روز کا ایک focused گھنٹہ دس distracted گھنٹوں سے بہتر ہے۔ چھوٹی کامیابیاں عادت بناتی ہیں اور عادت نتیجہ بناتی ہے۔");
+  if (has(/(english seekh|english sikh|learn english|angrezi seekh)/)) return tri(lang,
+    "Start speaking from day one: learn 10 useful sentences daily, speak them out loud, watch English with subtitles, and think in simple English sentences. Grammar improves with speaking practice — do not wait to be perfect before you start talking.",
+    "Pehle din se bolna shuru karein: roz 10 kaam ke jumle seekhein, unhein zor se bolein, subtitles ke saath English dekhein, aur asaan English jumlon mein sochne ki aadat dalen. Grammar bolne ki practice se theek hoti hai — perfect honay ka intezaar karke bolna na rokein.",
+    "پہلے دن سے بولنا شروع کریں: روز 10 جملے سیکھیں اور زور سے بولیں۔");
+  if (has(/(coding seekh|programming seekh|developer banna|web development seekh)/)) return tri(lang,
+    "A good order is: HTML, then CSS, then JavaScript properly, then React, then Next.js, then backend with Node.js and a database like MongoDB. Build a small project at every step — projects teach faster than only watching videos.",
+    "Acha order ye hai: HTML, phir CSS, phir JavaScript pakki, phir React, phir Next.js, phir backend Node.js aur MongoDB jaise database ke saath. Har step par aik chhota project banayein — projects sirf videos dekhne se zyada tez sikhate hain.",
+    "اچھا order یہ ہے: HTML، CSS، JavaScript، React، Next.js، پھر backend۔");
+  if (has(/(quantum)/)) return tri(lang,
+    "Quantum physics is the branch of physics that studies matter and energy at the smallest scale — atoms and subatomic particles — where things behave very differently from everyday life: particles can be in two states at once (superposition) and measuring them changes what you find.",
+    "Quantum physics physics ki wo shaakh hai jo madde aur energy ko sab se chhoti satah — atom aur us se bhi chhote zarron — par parhti hai, jahan cheezein roz-marra zindagi se bohat mukhtalif behave karti hain: zarra aik hi waqt mein do halaton mein ho sakta hai (superposition) aur use naapna natije ko badal deta hai.",
+    "Quantum physics مادے اور توانائی کو ایٹم کی سطح پر پڑھتی ہے۔");
+  return null;
+}
+
+// ---------- Gemini / OpenAI (server-side only) ----------
+// GEMINI_API_KEY (ya GOOGLE_GEMINI_API_KEY) aur OPENAI_API_KEY sirf
+// server par process.env se parhi jati hain — kabhi client ko nahi
+// bheji jatin, kabhi code mein hardcode nahi. Priority: Gemini key
+// ho to Gemini, warna OpenAI key ho to OpenAI, warna built-in
+// local assistant. Koi bhi API fail ho jaye (key ghalat, quota,
+// network, timeout) to jawab local assistant se aata hai — bot
+// kabhi marta nahi, kabhi khaamosh nahi hota.
+const LANG_NAMES = { roman: "Roman Urdu (Urdu written in English letters, like \"aap kaise hain\")", en: "English", ur: "Urdu script (اردو)" };
+
+function geminiApiKey() {
+  return process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || "";
+}
+function hasAiKey() {
+  return Boolean(geminiApiKey() || process.env.OPENAI_API_KEY);
+}
+
+// Dono providers ko BILKUL wahi system prompt milta hai: project
+// facts, exact-language + switch-stick rule, aur live DB context —
+// taake Gemini ho ya OpenAI, jawab ka mayaar aur zabaan wahi rahe.
+function buildSystemPrompt({ lang, contextText }) {
+  return [
+    "You are the AI Assistant inside AgriConnect, an Agriculture Management System built by Zain Awan with Next.js (JavaScript only), React, MongoDB Atlas, deployed on Vercel.",
+    "Project facts you must use correctly: Farmers list crops (quantity kg, price per kg, city, freshness %) in the Marketplace. Buyers Buy Now or place bids; many buyers can bid on one crop and the farmer chooses whom to sell to by accepting one bid. Urgent Sale is for spoiling crops, with an optional auto-accept price that turns a bid at/above it into an order automatically. Payment is escrow: buyer chooses JazzCash/Easypaisa/Bank Transfer/Card/Cash on Delivery, money stays HELD with AgriConnect until delivery is confirmed, then it is RELEASED to the farmer; if delivery fails it is refunded. Loaders set their own vehicle, capacity and rate per kg, accept delivery jobs/requests, pick up from the farm or the warehouse where the crop is stored, deliver to the buyer's address, report live location and delivery proof. Warehouse Managers add warehouses (city, capacity, storage rate per kg) and approve/reject farmers' booking requests; approved crops enter warehouse stock. Connected users (buyer/farmer/loader/warehouse) chat with each other in WhatsApp-style conversations. Admin manages users, warehouses, mandi rates, weather advisories and complaints, and is hidden from the public site. Registration: choose a role (Farmer/Buyer/Loader/Warehouse Manager), then log in with email and password to reach your portal. There is no commission deducted from the farmer's crop price; loader transport is separate at the loader's rate.",
+    `Reply ONLY in ${LANG_NAMES[lang] || "the user's language"}. The user may write in Roman Urdu, English or Urdu script, with typos, synonyms and mixed language — understand the meaning, not just exact words. If the user asked to switch language, the whole reply stays in that language.`,
+    "Answer exactly what was asked, helpfully and directly, like a knowledgeable assistant: project questions, farming, technology (JavaScript/React/Next.js/backend/MongoDB), Pakistan and general knowledge, calculations, comparisons, recommendations, casual chat — anything. Use the conversation history for follow-ups (\"uski price?\", \"aur dusri wali?\").",
+    "For crops, prices, stock, warehouses, loaders, mandi rates, orders and bids, use ONLY the LIVE DATA below. Never invent a price, quantity, rate, name or status that is not in it. If something is not in the live data, say honestly that it is not available/listed right now. For cheapest/most expensive/best, lead with the single crop asked and give the reason (price/freshness).",
+    "If the user greets with salaam, reply Walaikum Salam and ask how you can help. Never use deflection phrases like saying you merely noted/read the message; always answer directly. Never give the opposite (ulta) answer to what was asked. If you genuinely do not know a general fact, say so briefly and honestly instead of guessing. Keep answers clear and not overly long; use short lists for steps.",
+    "",
+    "LIVE DATA (from AgriConnect database right now):",
+    contextText || "(live data unavailable at this moment)",
+  ].join("\n");
+}
+
+function cleanAiReply(reply) {
+  const text = String(reply || "").trim();
+  if (!text) return null;
+  if (new RegExp("note kar" + " liya|i read your" + " message", "i").test(text)) return null;
+  return text.slice(0, 4000);
+}
+
+// Google Gemini — generateContent API. Key x-goog-api-key header
+// mein jati hai (URL query mein nahi, taake logs mein na aaye).
+async function askGemini({ message, history, lang, contextText }) {
+  const apiKey = geminiApiKey();
+  if (!apiKey) return null;
+  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const contents = [
+    ...history.slice(-10).map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    })),
+    { role: "user", parts: [{ text: message }] },
+  ];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildSystemPrompt({ lang, contextText }) }] },
+          contents,
+          generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
+        }),
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    return cleanAiReply(parts.map((part) => part?.text || "").join(""));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askOpenAI({ message, history, lang, contextText }) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return null;
+  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const messages = [
+    { role: "system", content: buildSystemPrompt({ lang, contextText }) },
+    ...history.slice(-10).map((m) => ({ role: m.role, content: m.content })),
+    { role: "user", content: message },
+  ];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: 700 }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return cleanAiReply(data?.choices?.[0]?.message?.content);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Ek hi darwaza: Gemini pehle, phir OpenAI, warna null — caller
+// null par local assistant se jawab deta hai.
+async function askAi(args) {
+  if (geminiApiKey()) {
+    const reply = await askGemini(args);
+    if (reply) return reply;
+    // Gemini fail (quota/key/network) — OpenAI key bhi ho to wo
+    // try karo, warna local fallback caller ke paas hai.
+    if (process.env.OPENAI_API_KEY) return askOpenAI(args);
+    return null;
+  }
+  if (process.env.OPENAI_API_KEY) return askOpenAI(args);
+  return null;
+}
+
+/** Structured live-data sawal (exact number/status) local logic se
+ * jawab pate hain — wahan hisaab database se seedha hota hai.
+ * Baqi har sawal (project, tech, farming, general, casual, how-to
+ * samjhaya) OpenAI ko jata hai jab key configured ho. */
+function isStructuredLiveIntent(qFlat) {
+  return /(mandi|bhaao|bhao)/.test(qFlat)
+    || /(cheapest|sasta|sasti|mehnga|mehngi|expensive|sab se kam price|sab se zyada price|best crop|sab se achi fasal|taaza maal|freshness kitni)/.test(qFlat)
+    || /(kitni faslein|kitne crops|kon kon si crop|kaun kaun si fasal|faslein hain|maal para|stock kitna|kitna stock)/.test(qFlat)
+    || /(mera order|my order|order kahan|meri boli|my bid|boli aayi|kitni boli)/.test(qFlat)
+    || /(loader ka rate|loaders available|kon kon se loader|warehouse mein kya|godam mein kya|warehouse.*(rate|jagah khaali|free space)|kitne warehouse|kon kon se warehouse)/.test(qFlat)
+    || /(compare|muqabla|dusri wali|doosri wali)/.test(qFlat)
+    || /\d[\d,]*\s*(kg|kilo)/.test(qFlat)
+    || /(urgent sale.*(live|available|par hai|rate)|kya para hai)/.test(qFlat);
+}
+
 // ---------- main handler ----------
 // ASAL BUG (live, 10 Dec 2026): purana handler SAB SE PEHLE connectDB()
 // aur Listing/Stock/Mandi queries chalata tha — baghair kisi try/catch
@@ -1129,7 +1651,11 @@ export async function POST(req) {
     return done(announcementReply(lang));
   }
   if (isVagueOnly(message)) {
-    return done(vagueReply(lang));
+    // "hmm / gg / or batao" mein zabaan ka koi nishan nahi hota;
+    // user ne koi mode set na kiya ho to jawab Roman Urdu mein —
+    // yehi is chat ki default zabaan hai. Sticky mode ho to wahi.
+    const vagueLang = explicitLang || stickyLang ? lang : "roman";
+    return done(vagueReply(vagueLang));
   }
   // Comprehension check: "tum samajh gaye main kya keh raha hoon"
   // par sirf ek chhoti tasdeeq — kabhi koi fasal (Sugarcane waghera)
@@ -1152,10 +1678,16 @@ export async function POST(req) {
       ? `Main yahin hoon, ${sessionName} — aap jo bhi likhein, us ka jawab dene ke liye hazir hoon. Bas likh dein.`
       : `I am right here, ${sessionName} — ready to answer whatever you write. Just write it.`);
   }
-  if (/(kya haal|kya hal|haal hai|hal hai|kaise ho|kese ho|how are you|کیسے ہو|کیا حال)/.test(qFlat)) {
+  if (/(kya haal hai|kya hal hai|haal kaisa|kaise ho\b|kese ho\b|how are you|کیسے ہو|کیا حال)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
       ? `Main bilkul theek hoon, shukria ${sessionName}! Aap batayein, main aap ki kya madad karoon?`
       : `I am doing well, thank you ${sessionName}! How can I help you?`);
+  }
+  // "Wohi phir batao / dobara batao / repeat" — pichla jawab hi
+  // dobara, history se. Naya andaza nahi, wahi baat phir.
+  if (/(wohi|wahi|phir batao|dobara batao|repeat|again batao|وہی پھر|دوبارہ بتاؤ)/.test(qFlat) && history.length) {
+    const lastAi = [...history].reverse().find((m) => m.role === "assistant");
+    if (lastAi) return done(lastAi.content);
   }
   // Maths, aam maloomat aur joke bhi LOCAL hain — database se pehle.
   {
@@ -1223,7 +1755,7 @@ export async function POST(req) {
   {
     const staticCrop = findCrop(qFlat, STATIC_KNOWN_CROPS);
     const wantsInfo = /(معلومات|बारे|کے بارے|کے بارے میں)/.test(message)
-      || /(tell me about|about|bare mein|baare mein|information|maloomat|growing season|season)/.test(qFlat)
+      || /(tell me about|about|bare mein|baare mein|information|maloomat|growing season|season|kasht|cultivat|how to grow|ugana|ugane)/.test(qFlat)
       || isSeasonQuestion(qFlat);
     const wantsLive = /(price|rate|qeemat|kitna|kitne|stock|available|milega|قیمت|کتنا|کتنے)/.test(qFlat);
     if (staticCrop && wantsInfo && !wantsLive) {
@@ -1344,6 +1876,12 @@ export async function POST(req) {
     if (/(how can i sell|how to sell|sell my|bechna|bechne|فروخت|بیچنا)/.test(qFlat)) {
       return done(sellGuideReply(lang, session?.role || ""));
     }
+    {
+      const kbDown = localKnowledgeReply(qFlat, message, lang, session);
+      if (kbDown) return done(kbDown);
+      const aiDown = await askAi({ message, history, lang, contextText: "(live database could not be reached at this moment — do not state any crop price, quantity, rate or order status; answer general/project questions only and say live data is temporarily unavailable if asked about it)" });
+      if (aiDown) return done(aiDown);
+    }
     return done(lang === "roman" || lang === "ur"
       ? "Is waqt live data se rabta nahi ho raha, is liye main andazay se koi number nahi doon ga. Thodi der baad yehi sawal dobara bhejein — salaam, pehchan, maths ya aam sawal ho to wo main baghair database ke bhi foran bata deta hoon."
       : "The live data (stock / rates / your account) cannot be reached right now, so I will not guess a number. Please send the same question again in a little while — a greeting, who you are, maths, or a general question (like the capital of Pakistan) I can answer right away without the database.");
@@ -1410,7 +1948,7 @@ export async function POST(req) {
       ? `Main yahin hoon, ${myName} — aap jo bhi likhein, us ka jawab dene ke liye hazir hoon. Bas likh dein.`
       : `I am right here, ${myName} — ready to answer whatever you write. Just write it.`);
   }
-  if (/(kya haal|kya hal|haal hai|hal hai|kaise ho|kese ho|how are you|کیسے ہو|کیا حال)/.test(qFlat)) {
+  if (/(kya haal hai|kya hal hai|haal kaisa|kaise ho\b|kese ho\b|how are you|کیسے ہو|کیا حال)/.test(qFlat)) {
     return done(lang === "roman" || lang === "ur"
       ? `Main bilkul theek hoon, shukria ${myName}! Aap batayein, main aap ki kya madad karoon?`
       : `I am doing well, thank you ${myName}! How can I help you?`);
@@ -1451,6 +1989,123 @@ export async function POST(req) {
     const perKgTxt = Number.isInteger(perKg) ? String(perKg) : perKg.toFixed(2).replace(/\.?0+$/, "");
     return ` — auto-accept (farmer-set total for the full lot): Rs. ${l.autoAcceptTotal.toLocaleString()} = Rs. ${perKgTxt}/kg × ${l.quantityKg.toLocaleString()} kg`;
   };
+
+  // ---------- Gemini/OpenAI brain (key configured ho to) + local KB ----------
+  // Structured live sawal neeche local exact logic se jawab pate
+  // hain. Baqi har sawal pehle Gemini (warna OpenAI) ko jata hai LIVE context ke
+  // saath; key na ho / API fail ho to local knowledge layer wahi
+  // sawal jawab deti hai — bot kabhi khaali nahi rehta.
+  if (!isStructuredLiveIntent(qFlat)) {
+    if (hasAiKey()) {
+      let ctxWarehouses = [];
+      let ctxLoaders = [];
+      let ctxOrders = [];
+      let ctxBids = [];
+      try { ctxWarehouses = await Warehouse.find({}).lean(); } catch { ctxWarehouses = []; }
+      try { ctxLoaders = await User.find({ role: "loader", status: "active" }).lean(); } catch { ctxLoaders = []; }
+      if (me) {
+        try { ctxOrders = await (me.role === "farmer" ? Order.find({ seller: me._id }) : Order.find({ buyer: me._id })).sort({ createdAt: -1 }).limit(3).lean(); } catch { ctxOrders = []; }
+        try { ctxBids = await Bid.find(me.role === "farmer" ? {} : { buyer: me._id }).sort({ createdAt: -1 }).limit(3).lean(); } catch { ctxBids = []; }
+      }
+      const contextText = [
+        `Current user: ${me ? `${me.name}, role ${me.role}${me.city ? `, city ${me.city}` : ""}` : "not logged in"}`,
+        `Live crop listings (${listings.length}):`,
+        ...(listings.length ? listings.slice(0, 20).map(listingLine) : ["(none listed right now)"]),
+        `Warehouse stock: ${stock.length ? stock.map((r) => `${r.crop} ${r.quantityKg} kg at ${r.warehouse?.name || "warehouse"}, freshness ${r.freshness}%`).join("; ") : "(empty)"}`,
+        `Warehouses: ${ctxWarehouses.length ? ctxWarehouses.map((w) => `${w.name}, ${w.city}, capacity ${w.capacityKg} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
+        `Loaders: ${ctxLoaders.length ? ctxLoaders.map((l) => `${l.name}, ${l.city || ""}, ${l.vehicleType || "vehicle not set"}, capacity ${l.vehicleCapacityKg || 0} kg, rate ${l.ratePerKg > 0 ? `Rs. ${l.ratePerKg}/kg` : "not set"}`).join("; ") : "(none registered)"}`,
+        `Mandi rates: ${mandi.length ? mandi.map((r) => `${r.crop} in ${r.city}: Rs. ${r.ratePerKg}/kg`).join("; ") : "(board empty)"}`,
+        ...(ctxOrders.length ? [`User's latest orders: ${ctxOrders.map((o) => `${o.crop} ${o.quantityKg} kg, Rs. ${o.totalAmount}, status ${o.status}, payment ${o.paymentStatus}`).join("; ")}`] : []),
+        ...(ctxBids.length ? [`Latest bids: ${ctxBids.map((b) => `Rs. ${b.amountPerKg}/kg, total Rs. ${b.totalAmount}, status ${b.status}`).join("; ")}`] : []),
+      ].join("\n");
+      const aiReply = await askAi({ message, history, lang, contextText });
+      if (aiReply) return done(aiReply);
+    }
+    const kb = localKnowledgeReply(qFlat, message, lang, session);
+    if (kb) return done(kb);
+  }
+
+  // ---------- comparison / calculation / recommendation / ordinal ----------
+  // "Wheat aur rice mein sasti konsi hai", "500 kg wheat kitne ki
+  // hogi", "mere paas 50000 hain konsi fasal loon", "aur dusri wali?"
+  // — sab LIVE listings se hisaab karke, jawab pehle wahi cheez jo
+  // poochhi gayi.
+  {
+    const mentioned = knownCrops.filter((c) => cropVariants(c).some((v) => v.length >= 3 && mentions(qFlat, v)));
+    const uniqMentioned = [...new Map(mentioned.map((c) => [c.toLowerCase(), c])).values()];
+    const isCompare = uniqMentioned.length >= 2 && /(compare|muqabla|mein sasti|mein mehngi|konsi sasti|konsi mehngi|farq|vs\b|versus|aur .* ki price|price compare)/.test(qFlat);
+    if (isCompare && !knowledgeAsk) {
+      const parts = uniqMentioned.slice(0, 3).map((c) => {
+        const ls = listings.filter((l) => sameCrop(l.crop, c));
+        if (!ls.length) return { c, ls, min: null };
+        return { c: ls[0].crop, ls, min: Math.min(...ls.map((l) => l.pricePerKg)), kg: ls.reduce((a, l) => a + l.quantityKg, 0), fresh: Math.max(...ls.map((l) => l.freshness)) };
+      });
+      const avail = parts.filter((x) => x.min !== null);
+      const lines = parts.map((x) => x.min === null
+        ? `• ${x.c}: ${lang === "en" ? "not listed right now" : "is waqt list nahi hai"}`
+        : `• ${x.c}: Rs. ${x.min}/kg, ${x.kg.toLocaleString()} kg, freshness ${x.fresh}%`);
+      let verdict = "";
+      if (avail.length >= 2) {
+        const cheap = [...avail].sort((a, b) => a.min - b.min)[0];
+        const dear = [...avail].sort((a, b) => b.min - a.min)[0];
+        verdict = lang === "en"
+          ? `\n${cheap.c} is cheaper — Rs. ${cheap.min}/kg against ${dear.c} at Rs. ${dear.min}/kg (a difference of Rs. ${dear.min - cheap.min}/kg).`
+          : `\n${cheap.c} sasti hai — Rs. ${cheap.min}/kg, jabke ${dear.c} Rs. ${dear.min}/kg hai (farq Rs. ${dear.min - cheap.min}/kg).`;
+      }
+      return done(`${lang === "en" ? "Here is the comparison from live listings:" : "Live listings se muqabla ye hai:"}\n${lines.join("\n")}${verdict}`);
+    }
+    // Quantity × price calculation: "500 kg wheat kitne ki hogi?"
+    if (crop && requestedKg && /(kitne ki|kitne ka|kitna hoga|kitne paise|total|price|qeemat|hogi|lagega|lagegi|cost)/.test(qFlat) && !knowledgeAsk) {
+      const ls = listings.filter((l) => sameCrop(l.crop, crop));
+      if (ls.length) {
+        const best = [...ls].sort((a, b) => a.pricePerKg - b.pricePerKg)[0];
+        const total = requestedKg * best.pricePerKg;
+        const availKg = ls.reduce((a, l) => a + l.quantityKg, 0);
+        return done(lang === "en"
+          ? `${requestedKg.toLocaleString()} kg of ${best.crop} at Rs. ${best.pricePerKg}/kg = Rs. ${total.toLocaleString()} in total (${requestedKg.toLocaleString()} × ${best.pricePerKg}). ${availKg >= requestedKg ? `Yes, ${availKg.toLocaleString()} kg is available, so this quantity can be bought.` : `Note: only ${availKg.toLocaleString()} kg is available right now.`} Loader transport is extra at the loader's own rate.`
+          : `${requestedKg.toLocaleString()} kg ${best.crop} Rs. ${best.pricePerKg}/kg ke hisaab se kul Rs. ${total.toLocaleString()} ki hogi (${requestedKg.toLocaleString()} × ${best.pricePerKg}). ${availKg >= requestedKg ? `Ji haan, kul ${availKg.toLocaleString()} kg available hai, itni mil jayegi.` : `Albata is waqt kul ${availKg.toLocaleString()} kg hi available hai.`} Loader ka kiraya is ke ilawa hoga, loader ke apne rate par.`);
+      }
+    }
+    // Budget recommendation: "mere paas 50000 hain konsi fasal loon"
+    const budgetMatch = qFlat.match(/(\d[\d,]*)\s*(rs|rupees|rupay|rupaye)?\s*(hain|hai|budget|mein|me)/) || qFlat.match(/budget\s*(?:hai\s*)?(\d[\d,]*)/);
+    if (!knowledgeAsk && listings.length && /(budget|mere paas|paise hain|konsi fasal (loon|lu|kharidun|khareedun)|kya loon|kya khareedun|recommend|mashwara)/.test(qFlat)
+      && (budgetMatch || /(budget kam|kam budget|kya loon|recommend|mashwara)/.test(qFlat))) {
+      const budget = budgetMatch ? parseInt(budgetMatch[1].replace(/,/g, ""), 10) : null;
+      const sorted = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg);
+      const pick = sorted[0];
+      const freshPick = [...listings].sort((a, b) => b.freshness - a.freshness)[0];
+      if (budget && budget >= 100) {
+        const kgForBudget = Math.floor(budget / pick.pricePerKg);
+        return done(lang === "en"
+          ? `With Rs. ${budget.toLocaleString()}, the best value right now is ${pick.crop} at Rs. ${pick.pricePerKg}/kg — you can buy about ${Math.min(kgForBudget, pick.quantityKg).toLocaleString()} kg for roughly Rs. ${(Math.min(kgForBudget, pick.quantityKg) * pick.pricePerKg).toLocaleString()} (freshness ${pick.freshness}%, ${pick.city}). If freshness matters more than price, ${freshPick.crop} is the freshest at ${freshPick.freshness}% (Rs. ${freshPick.pricePerKg}/kg). Keep a little aside for the loader's transport fee.`
+          : `Rs. ${budget.toLocaleString()} mein is waqt sab se behtar value ${pick.crop} hai Rs. ${pick.pricePerKg}/kg par — taqreeban ${Math.min(kgForBudget, pick.quantityKg).toLocaleString()} kg mil jayegi, kul qareeb Rs. ${(Math.min(kgForBudget, pick.quantityKg) * pick.pricePerKg).toLocaleString()} mein (freshness ${pick.freshness}%, ${pick.city}). Agar price se zyada freshness ahem hai to ${freshPick.crop} sab se taaza hai ${freshPick.freshness}% par (Rs. ${freshPick.pricePerKg}/kg). Loader ke kiraye ke liye thora alag rakh lein.`);
+      }
+      return done(lang === "en"
+        ? `On a tight budget, go for ${pick.crop} — at Rs. ${pick.pricePerKg}/kg it is the cheapest live crop right now (${pick.quantityKg.toLocaleString()} kg, freshness ${pick.freshness}%, ${pick.city}).`
+        : `Budget kam hai to ${pick.crop} lein — Rs. ${pick.pricePerKg}/kg par ye is waqt sab se sasti live fasal hai (${pick.quantityKg.toLocaleString()} kg, freshness ${pick.freshness}%, ${pick.city}).`);
+    }
+    // Ordinal follow-up: "aur dusri wali?" — pichli baat ke hisaab se
+    // dusri sasti / mehngi / achi, ya baqi faslein.
+    if (/(dusri wali|dusra wala|doosri wali|second one|teesri wali|aur wali)/.test(qFlat) && history.length && listings.length) {
+      const histText = history.map((m) => m.content.toLowerCase()).join(" ");
+      const idx = /teesri/.test(qFlat) ? 2 : 1;
+      let sorted = null; let label = "";
+      if (/(sasti|cheapest|kam price)/.test(histText)) { sorted = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg); label = lang === "en" ? "cheapest" : "sasti"; }
+      else if (/(mehngi|expensive|zyada price)/.test(histText)) { sorted = [...listings].sort((a, b) => b.pricePerKg - a.pricePerKg); label = lang === "en" ? "most expensive" : "mehngi"; }
+      else if (/(achi|best|taaza|fresh)/.test(histText)) { sorted = [...listings].sort((a, b) => b.freshness - a.freshness); label = lang === "en" ? "best/freshest" : "achi/taaza"; }
+      if (sorted && sorted[idx]) {
+        const l = sorted[idx];
+        return done(lang === "en"
+          ? `The ${idx === 2 ? "third" : "second"} ${label} one is ${l.crop} — Rs. ${l.pricePerKg}/kg, ${l.quantityKg.toLocaleString()} kg, freshness ${l.freshness}%, ${l.city}, farmer ${l.seller?.name || "Farmer"}.`
+          : `Dusri ${label} wali ${l.crop} hai — Rs. ${l.pricePerKg}/kg, ${l.quantityKg.toLocaleString()} kg, freshness ${l.freshness}%, ${l.city}, farmer ${l.seller?.name || "Farmer"}.`);
+      }
+      const histCrop = cropFromHistory(history, knownCrops);
+      const others = listings.filter((l) => !histCrop || !sameCrop(l.crop, histCrop));
+      if (others.length) {
+        return done(`${lang === "en" ? "The other live crops are:" : "Dusri live faslein ye hain:"}\n${others.slice(0, 4).map(listingLine).join("\n")}`);
+      }
+    }
+  }
 
   // URGENT / kharab hoti fasal — hamesha LIVE stock pehle:
   // "tomato kharab ho raha hai jaldi bechna hai kya karoon" ka
@@ -1649,12 +2304,12 @@ export async function POST(req) {
         ? "Is waqt Marketplace par koi fasal listed nahi hai — live stock khaali hai, is liye price ka muqabla nahi ho sakta."
         : "No crop is listed on the Marketplace right now — the live stock is empty, so prices cannot be compared.");
       if (bestIntent && !cheapestIntent && !expensiveIntent) {
-        const best = [...listings].sort((a, b) => (b.freshness - a.freshness) || (b.quantityKg - a.quantityKg)).slice(0, 3);
+        const best = [...listings].sort((a, b) => (b.freshness - a.freshness) || (b.quantityKg - a.quantityKg))[0];
         return done(lang === "ur"
-          ? `تازگی (freshness) اور مقدار کے حساب سے اس وقت سب سے اچھی فصل ہے:\n${best.map(listingLine).join("\n")}`
+          ? `اس وقت سب سے اچھی فصل ${best.crop} ہے — کیونکہ اس کی تازگی (freshness) سب سے زیادہ ${best.freshness}% ہے۔\n${listingLine(best)}`
           : lang === "roman"
-            ? `Freshness aur quantity ke hisaab se is waqt sab se achi fasal ye hai:\n${best.map(listingLine).join("\n")}`
-            : `By freshness and quantity, the best crop right now is:\n${best.map(listingLine).join("\n")}`);
+            ? `Is waqt sab se achi fasal ${best.crop} hai — kyunke is ki freshness sab se zyada ${best.freshness}% hai.\n${listingLine(best)}`
+            : `The best crop right now is ${best.crop} — because its freshness is the highest at ${best.freshness}%.\n${listingLine(best)}`);
       }
       if (expensiveIntent && cheapestIntent) {
         const sorted = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg);
@@ -1667,19 +2322,19 @@ export async function POST(req) {
             : `Lowest price: ${low.crop} — Rs. ${low.pricePerKg}/kg (${low.city}).\nHighest price: ${high.crop} — Rs. ${high.pricePerKg}/kg (${high.city}).`);
       }
       if (expensiveIntent && !cheapestIntent) {
-        const top = [...listings].sort((a, b) => b.pricePerKg - a.pricePerKg).slice(0, 3);
+        const top = [...listings].sort((a, b) => b.pricePerKg - a.pricePerKg)[0];
         return done(lang === "ur"
-          ? `اس وقت سب سے زیادہ قیمت والی فصل ہے:\n${top.map(listingLine).join("\n")}`
+          ? `اس وقت سب سے مہنگی فصل ${top.crop} ہے — Rs. ${top.pricePerKg}/kg۔\n${listingLine(top)}`
           : lang === "roman"
-            ? `Is waqt sab se zyada price wali fasal ye hai:\n${top.map(listingLine).join("\n")}`
-            : `The most expensive crop right now is:\n${top.map(listingLine).join("\n")}`);
+            ? `Is waqt sab se mehngi fasal ${top.crop} hai — Rs. ${top.pricePerKg}/kg.\n${listingLine(top)}`
+            : `The most expensive crop right now is ${top.crop} — Rs. ${top.pricePerKg}/kg.\n${listingLine(top)}`);
       }
-      const cheap = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg).slice(0, 3);
+      const cheap = [...listings].sort((a, b) => a.pricePerKg - b.pricePerKg)[0];
       return done(lang === "ur"
-        ? `اس وقت سب سے کم قیمت والی فصل ہے:\n${cheap.map(listingLine).join("\n")}`
+        ? `اس وقت سب سے سستی فصل ${cheap.crop} ہے — Rs. ${cheap.pricePerKg}/kg۔\n${listingLine(cheap)}`
         : lang === "roman"
-          ? `Is waqt sab se kam price wali fasal ye hai:\n${cheap.map(listingLine).join("\n")}`
-          : `The cheapest crop right now is:\n${cheap.map(listingLine).join("\n")}`);
+          ? `Is waqt sab se sasti fasal ${cheap.crop} hai — Rs. ${cheap.pricePerKg}/kg.\n${listingLine(cheap)}`
+          : `The cheapest crop right now is ${cheap.crop} — Rs. ${cheap.pricePerKg}/kg.\n${listingLine(cheap)}`);
     }
   }
 
@@ -1709,7 +2364,7 @@ export async function POST(req) {
     const lines = warehouses.map((w) => {
       const storedKg = storedByWh.get(w.name) || 0;
       const freeKg = Math.max(0, (w.capacityKg || 0) - storedKg);
-      return `• ${w.name} — ${w.city}${w.address ? `, ${w.address}` : ""}: capacity ${(w.capacityKg || 0).toLocaleString()} kg, abhi stored ${storedKg.toLocaleString()} kg, khaali ${freeKg.toLocaleString()} kg`;
+      return `• ${w.name} — ${w.city}${w.address ? `, ${w.address}` : ""}: capacity ${(w.capacityKg || 0).toLocaleString()} kg, abhi stored ${storedKg.toLocaleString()} kg, khaali ${freeKg.toLocaleString()} kg, storage rate ${w.ratePerKg > 0 ? `Rs. ${w.ratePerKg}/kg` : "manager ne abhi set nahi kiya"}`;
     });
     return done(lang === "ur"
       ? `اس وقت کل ${warehouses.length} warehouses ہیں:\n${lines.join("\n")}`
@@ -1763,7 +2418,9 @@ export async function POST(req) {
       ? "Is waqt koi loader registered nahi hai — maine abhi check kiya hai."
       : "No loader is registered right now — I checked just now.");
     const lines = loaders.slice(0, 5).map((l) => `• ${l.name} (${l.city}) — ${[l.vehicleType || null, l.vehicleCapacityKg > 0 ? `capacity ${l.vehicleCapacityKg.toLocaleString()} kg` : null, l.ratePerKg > 0 ? `rate Rs. ${l.ratePerKg}/kg` : "rate abhi set nahi kiya"].filter(Boolean).join(", ")}`);
-    return done(`${lang === "roman" || lang === "ur" ? `Is waqt ${loaders.length} loader available hain, har ek ka apna rate hai:` : `There are ${loaders.length} loaders available right now:`}\n${lines.join("\n")}\n\nLoader choose karne ke liye Buyer portal mein Transport & Loaders (Farmer portal mein Loaders) kholein — wahan har loader ka rate dikhta hai, Request this Loader se seedhi request bhejein ya Call Loader se call karein. Checkout par bhi loader choose kar sakte hain.`);
+    return done(lang === "ur"
+      ? `اس وقت ${loaders.length} loader دستیاب ہیں، ہر ایک کا اپنا rate ہے:\n${lines.join("\n")}\n\nLoader منتخب کرنے کے لیے Buyer portal میں Transport & Loaders کھولیں اور Request this Loader دبائیں۔`
+      : `${lang === "roman" ? `Is waqt ${loaders.length} loader available hain, har ek ka apna rate hai:` : `There are ${loaders.length} loaders available right now:`}\n${lines.join("\n")}\n\nLoader choose karne ke liye Buyer portal mein Transport & Loaders (Farmer portal mein Loaders) kholein — wahan har loader ka rate dikhta hai, Request this Loader se seedhi request bhejein ya Call Loader se call karein. Checkout par bhi loader choose kar sakte hain.`);
   }
 
   // 10) Payment ka tareeqa.
@@ -1779,7 +2436,7 @@ export async function POST(req) {
   // ke liye invent NAHI hoti: jis sheher ka rate board par nahi,
   // us ka rate nahi bataya jata. Listing price agar di jaye to
   // sirf "listing price" ke wazeh label ke saath, alag line mein.
-  if (/(mandi|منڈی)/.test(qFlat)) {
+  if (/(mandi|bhaao|bhao|منڈی)/.test(qFlat)) {
     if (crop) {
       const mine = mandi.filter((r) => sameCrop(r.crop, crop));
       const ls = listings.filter((l) => sameCrop(l.crop, crop));
@@ -2052,11 +2709,14 @@ export async function POST(req) {
   const gibberish = latinWs.length >= 2 && latinWs.every((w) => !COMMON_WORDS.has(w) && !ROMAN_URDU_WORDS.has(w) && !FUZZY_STOP.has(w));
   const looksLikeQuestion = message.includes("?") || /^(kya|kitn|kahan|kab|kyun|kiun|kaise|kaun|kon|what|why|when|where|which|who|how|is|are|do|does|can|could|would|should|batao|bata)\b/i.test(message.trim());
   if (gibberish || looksLikeQuestion) {
+    // Na-maloom topic: imaandar, topic-specific jawab — andaza nahi,
+    // fasal ka lecture nahi, deflection template nahi.
+    const topicWords = ws.filter((w) => w.length > 2 && !COMMON_WORDS.has(w)).slice(0, 4).join(" ");
     return done(lang === "ur"
-      ? "معذرت، آپ کا سوال مجھے پوری طرح سمجھ نہیں آیا — میں غلط جواب نہیں دینا چاہتا۔ کیا آپ اسے تھوڑا اور واضح لکھ سکتے ہیں؟ اگر بات AgriConnect کی ہے تو فصل کا نام، mandi rate، warehouse یا اپنے order کا ذکر کر دیں، میں live data سے فوراً بتا دوں گا۔"
+      ? `${topicWords ? `"${topicWords}" ` : ""}کے بارے میں میرے پاس اس وقت پکی معلومات موجود نہیں ہیں، اس لیے میں اندازے سے جواب نہیں دوں گا۔ البتہ AgriConnect کی فصلوں، قیمتوں، mandi rates، warehouse، loader، اپنے order یا اس project کے بارے میں جو پوچھیں گے، live data سے فوراً جواب دوں گا۔`
       : lang === "roman"
-        ? "Maaf kijiye, aap ka sawal mujhe poori tarah samajh nahi aaya — main ghalat jawab nahi dena chahta. Kya aap ise thora aur wazeh likh sakte hain? Agar baat AgriConnect ki hai to fasal ka naam, mandi rate, warehouse ya apne order ka zikr kar dein, main live data se foran bata doon ga."
-        : "Sorry, I did not fully understand that question — and I do not want to guess and give you a wrong answer. Could you write it a little more clearly? If it is about AgriConnect, mention the crop name, a mandi rate, a warehouse or your order, and I will answer from the live data right away.");
+        ? `${topicWords ? `"${topicWords}" ` : ""}ke baare mein mere paas is waqt pakki maloomat maujood nahi hain, is liye main andazay se jawab nahi doon ga. Albata AgriConnect ki faslon, prices, mandi rates, warehouse, loader, apne order ya is project ke baare mein jo poochein ge, live data se foran jawab doon ga.`
+        : `I do not have reliable information about ${topicWords ? `"${topicWords}" ` : "that "}right now, so I will not guess an answer. But anything about AgriConnect's crops, prices, mandi rates, warehouses, loaders, your orders or this project, I will answer right away from the live data.`);
   }
   return done(lang === "ur"
     ? "جی، بولیے — کیا پوچھنا ہے؟ اپنا سوال لکھ دیں، میں اسی کا جواب دوں گا۔"

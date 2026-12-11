@@ -30,7 +30,7 @@ export async function GET() {
   } else if (session.role === "admin") filter = {};
   else return NextResponse.json({ bookings: [] });
   const bookings = await WarehouseBooking.find(filter)
-    .populate("warehouse", "name city address capacityKg ratePerKg phone")
+    .populate({ path: "warehouse", select: "name city address capacityKg ratePerKg phone manager", populate: { path: "manager", select: "name role city" } })
     .populate("farmer", "name city phone")
     .sort({ createdAt: -1 })
     .lean();

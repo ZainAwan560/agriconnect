@@ -28,7 +28,7 @@ export async function GET() {
   }
   if (session.role === "buyer") {
     const bids = await Bid.find({ buyer: session.sub })
-      .populate("listing", "crop city quantityKg pricePerKg seller")
+      .populate({ path: "listing", select: "crop city quantityKg pricePerKg seller", populate: { path: "seller", select: "name role city" } })
       .sort({ createdAt: -1 })
       .lean();
     return NextResponse.json({ bids });

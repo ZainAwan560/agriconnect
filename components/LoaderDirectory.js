@@ -9,6 +9,7 @@
 // dikhta hai. Call button loader ke phone par tel: link hai.
 import { useEffect, useState } from "react";
 import { fmt } from "@/lib/format";
+import StartChatButton from "./StartChatButton";
 
 const REQ_STATUS = {
   pending: { label: "Waiting for Loader", cls: "bg-[#fef3c7] text-[#92400e]" },
@@ -129,6 +130,7 @@ export default function LoaderDirectory({ me }) {
               >
                 Request this Loader
               </button>
+              <StartChatButton contact={{ _id: l._id, name: l.name, role: "loader", city: l.city || "" }} myRole={me?.role} label="Message Loader" />
               {l.phone ? (
                 <a
                   href={`tel:${String(l.phone).replace(/[^+\d]/g, "")}`}

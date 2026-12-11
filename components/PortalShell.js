@@ -100,7 +100,7 @@ function NotificationsBell() {
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
-  const kindIcon = { order: "receipt", bid: "tag", transport: "truck", delivery: "truck", payment: "card", warehouse: "warehouse", info: "bell" };
+  const kindIcon = { order: "receipt", bid: "tag", transport: "truck", delivery: "truck", payment: "card", warehouse: "warehouse", chat: "chat", info: "bell" };
   const load = () =>
     fetch("/api/notifications")
       .then((r) => r.json())
@@ -269,6 +269,14 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
     });
   };
   const [menuSearch, setMenuSearch] = useState("");
+  // Messages unread badge — ChatPanel poll karke total bhejta hai,
+  // taake menu mein hi pata chale ke naya message aaya hai.
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    const onUnread = (e) => setChatUnread(Number(e.detail) || 0);
+    window.addEventListener("agc:chat-unread", onUnread);
+    return () => window.removeEventListener("agc:chat-unread", onUnread);
+  }, []);
   const visibleNav = useMemo(
     () => (menuSearch.trim() ? nav.filter((n) => n.label.toLowerCase().includes(menuSearch.trim().toLowerCase())) : nav),
     [nav, menuSearch]
@@ -361,6 +369,11 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
                       <NavIcon name={n.icon} className="h-4 w-4" />
                     </span>
                     {navLabel(n, false)}
+                    {n.label === "Messages" && chatUnread > 0 && (
+                      <span className="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[#16a34a] px-1.5 text-[11px] font-extrabold text-white" aria-label={`${chatUnread} unread messages`}>
+                        {chatUnread}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
@@ -544,7 +557,12 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
                               <NavIcon name={n.icon} className="h-[18px] w-[18px]" />
                             </span>
                             {navLabel(n, true)}
-                            <span className="ml-auto text-lg leading-none opacity-60" aria-hidden="true">›</span>
+                            {n.label === "Messages" && chatUnread > 0 && (
+                              <span className="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[#16a34a] px-1.5 text-[11px] font-extrabold text-white" aria-label={`${chatUnread} unread messages`}>
+                                {chatUnread}
+                              </span>
+                            )}
+                            <span className={`${n.label === "Messages" && chatUnread > 0 ? "" : "ml-auto"} text-lg leading-none opacity-60`} aria-hidden="true">›</span>
                           </Link>
                         </li>
                       );
