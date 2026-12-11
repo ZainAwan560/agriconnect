@@ -6,6 +6,8 @@ import Warehouse from "@/models/Warehouse";
 import Listing from "@/models/Listing";
 import Stock from "@/models/Stock";
 import Notification from "@/models/Notification";
+import TransportRequest from "@/models/TransportRequest";
+import Delivery from "@/models/Delivery";
 import User from "@/models/User";
 
 // Populate ke liye models register karna lazmi hai.
@@ -28,7 +30,7 @@ export async function GET() {
   } else if (session.role === "admin") filter = {};
   else return NextResponse.json({ bookings: [] });
   const bookings = await WarehouseBooking.find(filter)
-    .populate("warehouse", "name city address capacityKg")
+    .populate("warehouse", "name city address capacityKg ratePerKg phone")
     .populate("farmer", "name city phone")
     .sort({ createdAt: -1 })
     .lean();
@@ -79,6 +81,59 @@ export async function POST(req) {
     endDate,
     status: "pending",
   });
+  // Farmer ne Loader choose kiya ho to crop Loader ke zariye
+  // Warehouse jayegi: delivery job + transport request booking ke
+  // saath link ho kar banti hai, Loader Accept karke pickup karega
+  // aur Warehouse pohanchayega. Stock booking Approve hone par
+  // add hota hai (manager ka check), arrival par manager ko
+  // notification jati hai.
+  let transport = null;
+  if (body.loaderId) {
+    const loader = await User.findOne({ _id: body.loaderId, role: "loader", status: "active" })
+      .select("name ratePerKg")
+      .lean()
+      .catch(() => null);
+    if (!loader) return NextResponse.json({ error: "Chuna hua loader available nahi hai." }, { status: 400 });
+    const farmer = await User.findById(session.sub).select("name address city").lean();
+    const pickupAddress = farmer?.address || farmer?.city || listing?.city || "";
+    const deliveryAddress = warehouse.address || warehouse.city;
+    const fee = (loader.ratePerKg || 0) * quantityKg;
+    const job = await Delivery.create({
+      order: null,
+      listing: listing?._id || null,
+      crop,
+      quantityKg,
+      fromCity: farmer?.city || listing?.city || "",
+      toCity: warehouse.city,
+      pickupAddress,
+      deliveryAddress,
+      fee,
+      loader: loader._id,
+      status: "available",
+    });
+    transport = await TransportRequest.create({
+      order: null,
+      delivery: job._id,
+      buyer: session.sub,
+      requesterRole: "farmer",
+      loader: loader._id,
+      warehouse: warehouse._id,
+      warehouseBooking: booking._id,
+      crop,
+      quantityKg,
+      ratePerKg: loader.ratePerKg || 0,
+      fee,
+      pickupAddress,
+      deliveryAddress,
+      status: "pending",
+    });
+    await Notification.create({
+      user: loader._id,
+      title: "New Transport Request — Warehouse Delivery",
+      message: `${farmer?.name || "Farmer"} ki ${crop} (${quantityKg.toLocaleString()} kg) ${pickupAddress} se utha kar ${warehouse.name} (${deliveryAddress}) pohanchani hai${fee ? `, fee Rs. ${fee.toLocaleString()}` : ""}. Loader portal ke Transport Requests mein Accept ya Reject karein.`,
+      kind: "transport",
+    });
+  }
   const managers = warehouse.manager
     ? [{ _id: warehouse.manager }]
     : await User.find({ role: "warehouse", status: "active" }).select("_id").lean();
@@ -92,7 +147,16 @@ export async function POST(req) {
       }))
     );
   }
-  return NextResponse.json({ booking }, { status: 201 });
+  return NextResponse.json(
+    {
+      booking,
+      transport,
+      message: transport
+        ? "Booking bhej di gayi aur Loader ko transport request bhi pohanch gayi — Loader crop utha kar Warehouse pohanchayega, Manager Approve kare to stock add ho jayega."
+        : "Booking bhej di gayi — Warehouse Manager ke Incoming Bookings mein pohanch gayi hai.",
+    },
+    { status: 201 }
+  );
 }
 
 // PATCH /api/bookings — warehouse manager Approve/Reject karta hai.

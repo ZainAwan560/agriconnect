@@ -51,6 +51,9 @@ const ROMAN_URDU_WORDS = new Set([
   "khareedna", "boliye", "bol", "sawal", "apse", "aapko", "mujh", "ham", "hum", "kabhi", "abhi", "bhai",
   "yaar", "dost", "zaroor", "bilkul", "samajh", "samjhao", "samjhayen", "bhej", "likh", "likhein", "poochna",
   "poochein", "madad", "kheti", "khet", "faslon", "qeemat", "sasta", "mehnga", "taaza",
+  "naam", "bas", "bata", "maal", "konsa", "konsi", "kaunsi", "kaunsa", "sasti", "saste",
+  "mehngi", "mehnge", "pari", "para", "dikhao", "dikha", "sirf", "godam", "fasalain",
+  "faslain", "scene", "lagaoon", "lagana", "karun", "karoon", "batao", "bataein",
 ]);
 
 // MAZBOOT (strong) Roman Urdu nishaniyan — ye alfaz English mein
@@ -75,6 +78,8 @@ const ROMAN_STRONG_WORDS = new Set([
   "kabhi", "abhi", "zaroor", "bilkul", "samajh", "samjhao", "samjhayen",
   "poochna", "poochein", "madad", "kheti", "khet", "qeemat", "sasta", "mehnga",
   "taaza", "sab", "nahi", "nahin", "karo", "karna", "wala", "wali",
+  "naam", "bas", "bata", "maal", "konsa", "konsi", "kaunsi", "sasti", "mehngi",
+  "dikhao", "sirf", "fasalain", "faslain",
 ]);
 
 function detectLang(text) {
@@ -179,6 +184,9 @@ const MISSPELLING_MAP = {
   qimat: "price",
   fasal: "fasal",
   fasil: "fasal",
+  faslain: "faslein",
+  fasalain: "faslein",
+  faslon: "faslein",
   crope: "crop",
   croopes: "crops",
   stok: "stock",
@@ -313,6 +321,18 @@ const FUZZY_STOP = new Set([
   "kharab", "jaldi", "urgent", "spoiling", "spoiled",
   // "ugane" (اگانے = to grow) bhi sawal ka lafz hai, fasal ka naam nahi.
   "ugane", "ugana", "ugaane", "ugayein", "bonaai", "bonai",
+  // Roz-marra ke sawal wale alfaz: "maal" (acha wala maal) fuzzy mein
+  // "daal" (Lentils) se distance-1 par tha aur "many" (how many
+  // crops) "mango" se distance-2 par — user ne fasal boli hi nahi
+  // aur AI Lentils/Mango ka jawab de deta tha. Ye alfaz kabhi
+  // fasal ke naam nahi hote.
+  "maal", "many", "more", "most", "least", "fresh", "freshness", "quantity",
+  "konsa", "konsi", "kaunsi", "kaunsa", "naam", "name", "names", "only",
+  "bata", "sasti", "saste", "mehngi", "mehnge", "pari", "para", "dikhao",
+  "list", "cheapest", "expensive", "best", "booking", "book", "right",
+  "scene", "lagana", "lagaoon", "karun", "karoon", "godam", "fasalain", "faslain",
+  "karna", "karo", "karni", "karne", "karte", "karke", "mangwana", "mangwa",
+  "dikha", "dikhana", "nayi", "naya", "tareeqa", "tariqa", "faslein", "faslon",
 ]);
 
 function findCrop(q, known) {
@@ -392,7 +412,7 @@ function greetingReply(raw, lang, name) {
 function isThanksOnly(raw) {
   const ws = words(raw);
   if (ws.length === 0 || ws.length > 5) return false;
-  const fillers = ["thanks", "thank", "you", "shukria", "shukriya", "شکریہ", "bohat", "boht", "very", "much", "great", "nice", "ok", "okay", "acha", "achha", "theek", "hai", "so"];
+  const fillers = ["thanks", "thank", "you", "shukria", "shukriya", "شکریہ", "bohat", "boht", "very", "much", "great", "nice", "ok", "okay", "acha", "achha", "theek", "hai", "so", "bhai", "dost", "yaar", "janab", "sir"];
   return ws.some((w) => ["thanks", "thank", "shukria", "shukriya", "شکریہ"].includes(w)) && ws.every((w) => fillers.includes(w));
 }
 
@@ -489,7 +509,8 @@ function isUrgentSpoilMessage(qFlat) {
 // hai — jawab TAREEQA hai (steps), maujooda crops ki list NAHI.
 function isListHowTo(qFlat) {
   return /(list karni|list karna|list kaise|kaise list|list karoon|list karun|how to list|how do i list|how can i list|how to add.*crop|add new crop kaise|listing lagani|listing kaise|listing lagana|fasal list|اپنی فصل.*لسٹ|لسٹ کرنی|لسٹ کیسے|لسٹ کرنا)/.test(qFlat)
-    || (/(list|listing)/.test(qFlat) && /(kaise|karoon|karun|how|کیسے)/.test(qFlat));
+    || (/(list|listing)/.test(qFlat) && /(kaise|karoon|karun|how|کیسے)/.test(qFlat))
+    || (/(fasal|crop)/.test(qFlat) && /(add|lagani|lagana|daalni|daalna)/.test(qFlat) && /(kaise|karun|karoon|karna|how|tareeqa)/.test(qFlat));
 }
 
 function listCropGuideReply(lang) {
@@ -965,8 +986,7 @@ export async function POST(req) {
   // user khud zabaan na badle.
   const asksEnglish = /(ab english|english mein baat|english me baat|english mein bolo|english me bolo|english mein bol|speak in english|talk in english|reply in english|respond in english|switch to english|english please|in english please|انگریزی میں بات|انگریزی میں بولو|انگریزی میں جواب)/.test(qFlat);
   const asksRoman = /(roman mein baat|roman urdu mein baat|roman mein bolo|roman urdu mein bolo|roman mein bol|speak in roman|talk in roman|reply in roman urdu|switch to roman)/.test(qFlat);
-  const explicitLang = asksEnglish ? "en" : asksUrdu ? "ur" : asksRoman ? "roman" : null;
-  const asksOtherLang = asksEnglish || asksRoman;
+  const explicitLang = asksRoman ? "roman" : asksEnglish ? "en" : asksUrdu ? "ur" : null;
   let cookieLang = "";
   try { cookieLang = req.cookies?.get?.("ai-lang")?.value || ""; } catch { cookieLang = ""; }
   const stickyLang = ["ur", "en", "roman"].includes(preferredLang) ? preferredLang : ["ur", "en", "roman"].includes(cookieLang) ? cookieLang : "";
@@ -1027,6 +1047,12 @@ export async function POST(req) {
   // chipak jata hai: done() cookie set karta hai aur client
   // preferredLang mehfooz kar leta hai, is liye aage ke messages bhi
   // Urdu mein jawab pate hain.
+  // Roman switch SAB SE PEHLE: "roman urdu mein baat karo" mein
+  // "urdu mein baat" bhi chhupa hai — pehle Urdu wala handler
+  // chal jata to jawab ulta Urdu script mein aa jata tha.
+  if (asksRoman) {
+    return done("Theek hai! Ab se main aap se Roman Urdu mein baat karoon ga. Jo poochna hai, bas likh dein — main usi ka jawab doon ga.");
+  }
   if (asksUrdu) {
     return done("ٹھیک ہے! اب سے میں آپ سے اردو میں ہی بات کروں گا۔ جو پوچھنا ہو — کون سی فصلیں ہیں، کس کی قیمت کم یا زیادہ ہے، warehouse کون کون سے ہیں — بس اردو میں لکھ دیں، میں live data دیکھ کر اسی کا جواب دوں گا۔");
   }
@@ -1036,9 +1062,6 @@ export async function POST(req) {
     // Roman Urdu mein nahi, English mein aayega, aur mode chipka
     // rahega (done() cookie set karti hai).
     return done("Alright! From now on I will speak with you in English. Ask me anything — which crops are live, prices, warehouses, your orders — and I will answer in English.");
-  }
-  if (asksOtherLang) {
-    return done("Theek hai! Ab se main aap se Roman Urdu mein baat karoon ga. Jo poochna hai, bas likh dein — main usi ka jawab doon ga.");
   }
   if (isThanksOnly(message)) {
     return done(lang === "roman" || lang === "ur" ? "Khushi hui madad karke! Agar kisi aur cheez ke baare mein poochna ho to bas likh dein." : "You are welcome! If you want to ask about anything else, just write it.");
@@ -1519,7 +1542,8 @@ export async function POST(req) {
   // wheat?" ka jawab sirf tareeqa nahi — wheat ki live halat bhi.
   {
     const purchaseIntent = /(how can i purchase|how to purchase|how can i buy|how to buy|purchase kar|buy kar|khareedna|khareedne|خریدنا|خریدنے)/.test(qFlat)
-      || (/(purchase|buy|khareed|خرید)/.test(qFlat) && /(how|kaise|کیسے|طریقہ)/.test(qFlat + " " + message));
+      || (/(purchase|buy|khareed|خرید)/.test(qFlat) && /(how|kaise|کیسے|طریقہ)/.test(qFlat + " " + message))
+      || (/(order)/.test(qFlat) && /(kaise|karun|karoon|karna|how|tareeqa)/.test(qFlat));
     if (purchaseIntent) {
       const guide = buyGuideReply(lang, crop || "");
       if (crop) {
@@ -1573,8 +1597,11 @@ export async function POST(req) {
   // ja kar live stock dekhta hai: kul tadaad + har fasal ki list
   // (naam, quantity, price, sheher, freshness). Naam pooch kar wapas
   // nahi bhejna.
-  if (!knowledgeAsk && !crop && /(fasal|crop|crops|listing)/.test(qFlat)
-    && /(kaun|kon|kitne|kitni|list|batao|dikhao|hai|hain|available|abhi|saari|sari|sab|which|what|show|konsi|kaunsi)/.test(qFlat)
+  const namesOnlyAsk = !crop && /(naam|names?)/.test(qFlat)
+    && /(sirf|only|bas|bata|batao|bataein|list|dikhao|tell|show)/.test(qFlat)
+    && !/(mera|meri|my)\s+(naam|name)/.test(qFlat);
+  if (!knowledgeAsk && !crop && (namesOnlyAsk || /(fasal|fasl|crop|crops|listing|maal)/.test(qFlat))
+    && (namesOnlyAsk || /(kaun|kon|kitne|kitni|kitna|list|batao|bata|dikhao|hai|hain|available|abhi|saari|sari|sab|which|what|show|konsi|konsa|kaunsi|para|pari)/.test(qFlat))
     && !/(cheapest|sasta|sasti|kam price|price kam|sab se kam|mehnga|mehngi|zyada price|price zyada|highest|best|behtareen|achi fasal|achhi fasal|acha crop|sab se achi|sab se achhi)/.test(qFlat)) {
     if (!listings.length) return done(lang === "ur"
       ? "اس وقت کوئی فصل live نہیں ہے — Marketplace خالی ہے۔ جیسے ہی کوئی farmer فصل list کرے گا، وہ یہاں نظر آئے گی۔"
@@ -1589,8 +1616,9 @@ export async function POST(req) {
       c.cities.add(l.city); c.fresh = Math.max(c.fresh, l.freshness);
       byCrop.set(l.crop, c);
     }
-    // "Sirf crops ke naam batao" — SIRF naam, koi quantity/price nahi.
-    if (/(sirf|only|bas)/.test(qFlat) && /(naam|name|names)/.test(qFlat)) {
+    // "Sirf crops ke naam batao" / "naam hi bata do bas" — SIRF
+    // naam, koi quantity/price nahi.
+    if (namesOnlyAsk) {
       const names = [...byCrop.keys()].map((c) => `• ${c}`).join("\n");
       return done(lang === "ur" ? `فصلوں کے نام:\n${names}` : lang === "roman" ? `Crops ke naam:\n${names}` : `Crop names:\n${names}`);
     }
@@ -1614,7 +1642,8 @@ export async function POST(req) {
     const expensiveIntent = /(expensive|mehnga|mehngi|mehnge|zyada price|price zyada|highest price|sab se mehnga|مہنگا|مہنگی)/.test(qFlat)
       || (/(sab se zyada|sab se ziada)/.test(qFlat) && !/(fresh|taaza|taza)/.test(qFlat))
       || (priceTalk && /\b(zyada|ziada|mehngi|mehnga)\b/.test(qFlat));
-    const bestIntent = /(best|behtareen|sab se achi|sab se achhi|sab se acha|sab se achha|achi fasal|achhi fasal|بہترین|اچھی فصل)/.test(qFlat);
+    const bestIntent = /(best|behtareen|sab se achi|sab se achhi|sab se acha|sab se achha|achi fasal|achhi fasal|بہترین|اچھی فصل)/.test(qFlat)
+      || (/(acha|achha|achi|achhi|taaza|fresh)/.test(qFlat) && /(maal|fasal|crop|wala|wali|konsa|konsi|kaunsi)/.test(qFlat));
     if (!knowledgeAsk && (cheapestIntent || expensiveIntent || bestIntent)) {
       if (!listings.length) return done(lang === "roman" || lang === "ur"
         ? "Is waqt Marketplace par koi fasal listed nahi hai — live stock khaali hai, is liye price ka muqabla nahi ho sakta."
@@ -1734,7 +1763,7 @@ export async function POST(req) {
       ? "Is waqt koi loader registered nahi hai — maine abhi check kiya hai."
       : "No loader is registered right now — I checked just now.");
     const lines = loaders.slice(0, 5).map((l) => `• ${l.name} (${l.city}) — ${[l.vehicleType || null, l.vehicleCapacityKg > 0 ? `capacity ${l.vehicleCapacityKg.toLocaleString()} kg` : null, l.ratePerKg > 0 ? `rate Rs. ${l.ratePerKg}/kg` : "rate abhi set nahi kiya"].filter(Boolean).join(", ")}`);
-    return done(`${lang === "roman" || lang === "ur" ? `Is waqt ${loaders.length} loader available hain, har ek ka apna rate hai:` : `There are ${loaders.length} loaders available right now:`}\n${lines.join("\n")}\n\nLoader choose karne ke liye: My Orders → View Full Order Details kholein, wahan rates compare karke loader chun lein.`);
+    return done(`${lang === "roman" || lang === "ur" ? `Is waqt ${loaders.length} loader available hain, har ek ka apna rate hai:` : `There are ${loaders.length} loaders available right now:`}\n${lines.join("\n")}\n\nLoader choose karne ke liye Buyer portal mein Transport & Loaders (Farmer portal mein Loaders) kholein — wahan har loader ka rate dikhta hai, Request this Loader se seedhi request bhejein ya Call Loader se call karein. Checkout par bhi loader choose kar sakte hain.`);
   }
 
   // 10) Payment ka tareeqa.
@@ -1901,6 +1930,16 @@ export async function POST(req) {
     for (const l of inCity) { const c = byCrop.get(l.crop) || { kg: 0, min: l.pricePerKg, max: l.pricePerKg }; c.kg += l.quantityKg; c.min = Math.min(c.min, l.pricePerKg); c.max = Math.max(c.max, l.pricePerKg); byCrop.set(l.crop, c); }
     const lines = [...byCrop.entries()].map(([c, t]) => `• ${c}: ${t.kg.toLocaleString()} kg, ${t.min === t.max ? `Rs. ${t.min}/kg` : `Rs. ${t.min}–${t.max}/kg`}`);
     return done(`${city} mein is waqt ye faslein available hain:\n${lines.join("\n")}\n\nKhareedne ke liye Marketplace mein "${city}" search karein.`);
+  }
+
+  // 14B) Warehouse booking ka tareeqa — "booking kaise karun" ka
+  // jawab stock ki list nahi, booking ke steps hain.
+  if (!knowledgeAsk && /(booking|book kar|book karna|store kar|storage)/.test(qFlat)
+    && /(kaise|how|tareeqa|tariqa|karun|karoon|karna hai|chahiye)/.test(qFlat)
+    && /(warehouse|godam|godaam|storage|booking)/.test(qFlat)) {
+    return done(lang === "roman" || lang === "ur"
+      ? "Warehouse booking is tarah hoti hai:\n1. Farmer portal mein Warehouse Booking kholein — saare warehouses naam, city, khaali jagah (free space) aur storage rate ke saath dikhte hain\n2. Book a Warehouse form mein warehouse choose karein, apni crop aur quantity (kg) likhein, From/To dates dein\n3. Send Booking Request dabayein — booking usi Warehouse Manager ke Incoming Bookings mein pohanch jati hai\n4. Manager Approve kare to crop warehouse stock mein add ho jati hai aur aap ko My Bookings mein Approved status dikhta hai\nKonsa warehouse book karna hai? Naam ya city likhein, main us ki khaali jagah aur rate bata deta hoon."
+      : "Warehouse booking works like this:\n1. In the Farmer portal, open Warehouse Booking — every warehouse shows with its city, free space and storage rate\n2. In the Book a Warehouse form, choose the warehouse, your crop and quantity (kg), and the From/To dates\n3. Tap Send Booking Request — the booking reaches that Warehouse Manager's Incoming Bookings\n4. When the manager approves, the crop is added to the warehouse stock and you see Approved under My Bookings\nWhich warehouse do you want to book? Write its name or city and I will tell you its free space and rate.");
   }
 
   // 15) Warehouse mein kya para hai.

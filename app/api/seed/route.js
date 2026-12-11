@@ -7,7 +7,7 @@ import Warehouse from "@/models/Warehouse";
 import Listing from "@/models/Listing";
 import MandiRate from "@/models/MandiRate";
 import WeatherAlert from "@/models/WeatherAlert";
-import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
+import { DEMO_EMAILS, recoveryPassword, renameDemoUsers } from "@/lib/demo-accounts";
 
 // POST /api/seed — khaali Atlas database mein starter data daalta hai
 // (scripts/seed.js wahi kaam command line se karta hai — dono ka data
@@ -19,7 +19,7 @@ import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
 // saath): agar one-time random starter password kho jaye (jaise
 // pehli seed ka response CORS ki wajah se operator tak na pahunche)
 // to ye mode SIRF 4 demo users (farmer/buyer/loader/warehouse
-// @agriconnect.pk) ka password ek NAYE random recovery password
+// @gmail.com) ka password ek NAYE random recovery password
 // par reset karta hai (lib/demo-accounts.js → recoveryPassword():
 // server-only env DEMO_RESET_PASSWORD set ho to wahi, warna har
 // reset par naya random) aur use is response mein ek baar wapas
@@ -48,8 +48,26 @@ export async function POST(request) {
   try {
     await connectDB();
 
+    // ---- Rename only: purane demo users (@agriconnect.pk) ko
+    // gmail par lao, password BILKUL nahi badalta. Deploy ke baad
+    // ek baar POST /api/seed { "renameDemoEmails": true } bhejo
+    // (SEED_ENABLED=true + admin session ya x-seed-secret header).
+    // Idempotent hai — dobara bhejne par "already" aata hai.
+    if (body.renameDemoEmails === true) {
+      const renamed = await renameDemoUsers(User);
+      return NextResponse.json({
+        ok: true,
+        renamed,
+        accounts: renamed.map((r) => ({ email: r.email, role: r.role, status: r.status })),
+        note: "Demo emails gmail par aa gaye hain, password wahi purana hai. Ab farmer@gmail.com / buyer@gmail.com / loader@gmail.com / warehouse@gmail.com se login karein (har ek sirf apne portal mein). Kaam ho jane ke baad Vercel mein SEED_ENABLED hata dein / false kar dein.",
+      });
+    }
+
     // ---- Force recovery: demo passwords reset ----
     if (body.force === true) {
+      // Pehle purane .pk demo users gmail par rename, phir reset —
+      // taake reset hamesha gmail accounts par lage.
+      await renameDemoUsers(User);
       const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
       const targets = DEMO_EMAILS.filter((e) => e !== adminEmail);
       const demoUsers = await User.find({
@@ -97,10 +115,10 @@ export async function POST(request) {
       ratingCount: 0,
     };
     const users = await User.insertMany([
-      { ...base, name: "Muhammad Akram", email: "farmer@agriconnect.pk", passwordHash: pw, role: "farmer", phone: "0300-1112233", city: "Multan", address: "Chak 12, Multan Road", rating: 4.8, ratingCount: 12 },
-      { ...base, name: "Ahmed Traders", email: "buyer@agriconnect.pk", passwordHash: pw, role: "buyer", phone: "0321-4445566", city: "Karachi", address: "Sabzi Mandi, Super Highway, Karachi", rating: 4.6, ratingCount: 8 },
-      { ...base, name: "Rizwan Loader", email: "loader@agriconnect.pk", passwordHash: pw, role: "loader", phone: "0333-7778899", city: "Lahore", address: "Truck Adda, Ravi Road, Lahore", vehicleType: "Mazda Truck", vehicleCapacityKg: 6000, ratePerKg: 5, rating: 4.7, ratingCount: 15 },
-      { ...base, name: "Lahore Central Warehouse", email: "warehouse@agriconnect.pk", passwordHash: pw, role: "warehouse", phone: "042-35770000", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore" },
+      { ...base, name: "Muhammad Akram", email: "farmer@gmail.com", passwordHash: pw, role: "farmer", phone: "0300-1112233", city: "Multan", address: "Chak 12, Multan Road", rating: 4.8, ratingCount: 12 },
+      { ...base, name: "Ahmed Traders", email: "buyer@gmail.com", passwordHash: pw, role: "buyer", phone: "0321-4445566", city: "Karachi", address: "Sabzi Mandi, Super Highway, Karachi", rating: 4.6, ratingCount: 8 },
+      { ...base, name: "Rizwan Loader", email: "loader@gmail.com", passwordHash: pw, role: "loader", phone: "0333-7778899", city: "Lahore", address: "Truck Adda, Ravi Road, Lahore", vehicleType: "Mazda Truck", vehicleCapacityKg: 6000, ratePerKg: 5, serviceAreas: "Lahore, Multan, Karachi", rating: 4.7, ratingCount: 15 },
+      { ...base, name: "Lahore Central Warehouse", email: "warehouse@gmail.com", passwordHash: pw, role: "warehouse", phone: "042-35770000", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore" },
     ]);
 
     // Admin — SIRF env se (ADMIN_EMAIL / ADMIN_PASSWORD). Koi default
@@ -122,9 +140,9 @@ export async function POST(request) {
 
     const farmerId = users[0]._id;
     await Warehouse.insertMany([
-      { name: "Lahore Central Warehouse", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore", capacityKg: 100000, manager: users[3]._id },
-      { name: "Karachi Port Warehouse", city: "Karachi", address: "Godown 7, Keamari Warehouse Road, Near Karachi Port", capacityKg: 80000, manager: null },
-      { name: "Multan Grain Storage", city: "Multan", address: "Ghalla Mandi Road, Near Sabzi Mandi, Multan", capacityKg: 60000, manager: null },
+      { name: "Lahore Central Warehouse", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore", capacityKg: 100000, ratePerKg: 2, phone: "042-35770000", manager: users[3]._id },
+      { name: "Karachi Port Warehouse", city: "Karachi", address: "Godown 7, Keamari Warehouse Road, Near Karachi Port", capacityKg: 80000, ratePerKg: 3, phone: "", manager: null },
+      { name: "Multan Grain Storage", city: "Multan", address: "Ghalla Mandi Road, Near Sabzi Mandi, Multan", capacityKg: 60000, ratePerKg: 2, phone: "", manager: null },
     ]);
 
     await Listing.insertMany([

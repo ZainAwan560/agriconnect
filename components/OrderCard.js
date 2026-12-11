@@ -73,7 +73,8 @@ export default function OrderCard({ order }) {
         {order.pickupAddress || "—"}
         <span className="mx-1 font-bold text-[#14532d]" aria-hidden="true">→</span>
         <span className="font-bold text-[#92400e]">Deliver to:</span>{" "}
-        {order.deliveryAddress || "—"}
+        {[order.deliveryName, order.deliveryAddress, order.deliveryCity].filter(Boolean).join(", ") || "—"}
+        {order.deliveryPhone ? <> · <span className="font-bold text-[#92400e]">Buyer phone:</span> {order.deliveryPhone}</> : null}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Link href={`/orders/${order._id}`} className="rounded-lg bg-[#14532d] px-4 py-2 text-sm font-bold text-white">

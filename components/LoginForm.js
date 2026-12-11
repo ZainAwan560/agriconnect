@@ -44,7 +44,7 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
   const router = useRouter();
   const [mode, setMode] = useState(initialMode);
   const [role, setRole] = useState(fixedRole || initialRole);
-  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", city: "", address: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", city: "", address: "", vehicleType: "", vehicleCapacityKg: "", ratePerKg: "", serviceAreas: "" });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,6 +138,30 @@ export default function LoginForm({ initialRole = "farmer", initialMode = "login
             Full Address
             <input value={form.address} onChange={set("address")} placeholder="Street, area, city" aria-label="Full address" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
           </label>
+          {role === "loader" && (<>
+            <p className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-[13px] font-medium text-[#166534]">Loader: apni price aur vehicle yahin set kar dein — phir Buyer aur Farmer aapko rate ke saath dekhenge. Baad mein Loader portal se badal bhi sakte hain.</p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <label className="block text-sm font-semibold">
+                Your Rate (Rs. per kg)
+                <input type="number" min="0" step="any" value={form.ratePerKg} onChange={set("ratePerKg")} placeholder="e.g. 5" aria-label="Rate per kg in rupees" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+              </label>
+              <label className="block text-sm font-semibold">
+                Vehicle
+                <input value={form.vehicleType} onChange={set("vehicleType")} placeholder="e.g. Mazda Truck" aria-label="Vehicle type" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+              </label>
+              <label className="block text-sm font-semibold">
+                Vehicle Capacity (kg)
+                <input type="number" min="0" value={form.vehicleCapacityKg} onChange={set("vehicleCapacityKg")} placeholder="e.g. 6000" aria-label="Vehicle capacity in kg" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+              </label>
+              <label className="block text-sm font-semibold">
+                Service Areas
+                <input value={form.serviceAreas} onChange={set("serviceAreas")} placeholder="e.g. Lahore, Multan" aria-label="Service areas" className="mt-1 w-full rounded-xl border border-[#dce8d2] bg-[#fbfdf8] px-4 py-2.5 font-normal shadow-inner" />
+              </label>
+            </div>
+          </>)}
+          {role === "warehouse" && (
+            <p className="rounded-xl bg-[#f0fdf4] px-3 py-2 text-[13px] font-medium text-[#166534]">Warehouse Manager: account banane ke baad login karke &quot;My Warehouses&quot; mein apna warehouse add karein — phir Farmer use book kar sakega.</p>
+          )}
         </>)}
         <label className="block text-sm font-semibold">
           Email Address

@@ -21,19 +21,27 @@ import Reveal from "@/components/Reveal";
 import MandiBoard from "@/components/MandiBoard";
 import LeafLogo from "@/components/LeafLogo";
 import { fmt } from "@/lib/format";
+import { connectDB } from "@/lib/mongodb";
+import Listing from "@/models/Listing";
+import User from "@/models/User";
 
+void User;
+
+// Featured Crops seedha LIVE database se — Farmer jo crop add kare
+// wo homepage par foran dikhti hai (sab se nayi pehle). Koi
+// hardcoded/fallback crop nahi: listing na ho to khaali message.
 async function getFeatured() {
-  const base = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  return fetch(`${base}/api/listings`, { cache: "no-store" }).then((r) => r.json()).then((d) => (d.listings || []).slice(0, 5)).catch(() => []);
+  try {
+    await connectDB();
+    const listings = await Listing.find({ status: { $in: ["active", "stored"] } })
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .lean();
+    return listings.map((l) => ({ ...l, _id: String(l._id) }));
+  } catch {
+    return [];
+  }
 }
-
-const FEATURED_FALLBACK = [
-  { name: "Wheat", price: "Rs. 10,000 / Ton", city: "Karachi", img: "/images/wheat.jpg", badge: "Best Seller" },
-  { name: "Rice", price: "Rs. 8,500 / Ton", city: "Lahore", img: "/images/rice.jpg", badge: "Fresh" },
-  { name: "Corn", price: "Rs. 7,000 / Ton", city: "Multan", img: "/images/corn.webp", badge: "Best Seller" },
-  { name: "Potatoes", price: "Rs. 6,000 / Ton", city: "Faisalabad", img: "/images/potatoes.png", badge: "Fresh" },
-  { name: "Tomatoes", price: "Rs. 5,000 / Ton", city: "Islamabad", img: "/images/tomatoes.jpg", badge: "Fresh" },
-];
 
 const IMG_BY_CATEGORY = { Wheat: "/images/wheat.jpg", Rice: "/images/rice.jpg", Corn: "/images/corn.webp", Potatoes: "/images/potatoes.png", Tomatoes: "/images/tomatoes.jpg", Onions: "/images/onions.jpg" };
 
@@ -114,6 +122,8 @@ const JOURNEY = [
   { icon: <IconBadgeCheck className="h-7 w-7" />, title: "6. Payment Released", text: "Only after delivery is confirmed does the held payment release to the farmer. Every payment is held securely on the platform — no fraud, no middleman, full privacy for both sides." },
 ];
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const featured = await getFeatured();
   const liveCards = featured.map((l) => ({
@@ -125,7 +135,7 @@ export default async function HomePage() {
     badge: l.urgent ? "Urgent" : l.freshness >= 90 ? "Fresh" : "Best Seller",
     href: `/marketplace/${l._id}`,
   }));
-  const cards = liveCards.length ? liveCards : FEATURED_FALLBACK.map((f) => ({ ...f, key: f.name, href: `/marketplace?category=${f.name}` }));
+  const cards = liveCards;
   return (
     <div className="anim-page min-h-screen bg-white">
       <SiteHeader />
@@ -226,6 +236,9 @@ export default async function HomePage() {
               </div>
             </div>
           </Reveal>
+          {!cards.length && (
+            <p className="mt-7 text-center text-sm font-medium text-[#5f7161]">Abhi koi crop live nahi hai — Farmer crop add kare to yahan foran dikhegi.</p>
+          )}
           <div className="mt-7 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
             {cards.map((f, i) => (
               <Reveal key={f.key} delay={i * 90} className="h-full">

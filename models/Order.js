@@ -15,6 +15,7 @@ const OrderSchema = new mongoose.Schema(
     paymentMethod: { type: String, default: "Cash on Delivery" },
     paymentStatus: { type: String, enum: ["held", "released", "refunded"], default: "held" },
     pickupSource: { type: String, default: "seller" },
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: "Warehouse", default: null },
     pickupName: { type: String, default: "" },
     pickupAddress: { type: String, default: "" },
     deliveryAddress: { type: String, default: "" },

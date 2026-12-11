@@ -2,8 +2,14 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { hashPassword, seedAccessAllowed } from "@/lib/auth";
 import User from "@/models/User";
-import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
+import { DEMO_EMAILS, recoveryPassword, renameDemoUsers } from "@/lib/demo-accounts";
 
+// POST /api/seed/reset-demo-passwords { "renameOnly": true } —
+// SIRF purane demo users (@agriconnect.pk) ko gmail par rename
+// karta hai, password wahi purana rehta hai. Deploy ke baad ek
+// baar ye bhejo, phir farmer@gmail.com waghera se login karo.
+// Idempotent hai.
+//
 // POST /api/seed/reset-demo-passwords — dedicated recovery route.
 // Wahi kaam jo POST /api/seed { force: true } karta hai: SIRF 4
 // demo users ka password ek NAYE random recovery password par
@@ -18,8 +24,25 @@ export async function POST(request) {
   // x-seed-secret header (SEED_SECRET env) lazmi hai — warna 403.
   if (!(await seedAccessAllowed(request)))
     return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
+  let body = {};
+  try {
+    body = (await request.json()) || {};
+  } catch {
+    body = {};
+  }
   try {
     await connectDB();
+    if (body.renameOnly === true) {
+      const renamed = await renameDemoUsers(User);
+      return NextResponse.json({
+        ok: true,
+        renamed,
+        accounts: renamed.map((r) => ({ email: r.email, role: r.role, status: r.status })),
+        note: "Demo emails gmail par aa gaye hain, password wahi purana hai. Ab farmer@gmail.com / buyer@gmail.com / loader@gmail.com / warehouse@gmail.com se login karein (har ek sirf apne portal mein). Kaam ho jane ke baad Vercel mein SEED_ENABLED hata dein / false kar dein.",
+      });
+    }
+    // Reset se pehle purane .pk demo users gmail par rename.
+    await renameDemoUsers(User);
     const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
     const targets = DEMO_EMAILS.filter((e) => e !== adminEmail);
     const demoUsers = await User.find({

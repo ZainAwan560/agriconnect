@@ -19,6 +19,9 @@ const UserSchema = new mongoose.Schema(
     vehicleType: { type: String, default: "" },
     vehicleCapacityKg: { type: Number, default: 0 },
     ratePerKg: { type: Number, default: 0 },
+    // Loader ke service areas (sheher / ilaqay jahan wo kaam karta
+    // hai) — Loader portal se set hota hai, Buyer/Farmer ko dikhta hai.
+    serviceAreas: { type: String, default: "" },
     status: { type: String, enum: ["active", "suspended"], default: "active" },
     verified: { type: Boolean, default: false },
     rating: { type: Number, default: 0 },

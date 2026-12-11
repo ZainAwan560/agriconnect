@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { checkPassword, ensureAdminUser, signSession, sessionCookie } from "@/lib/auth";
+import { demoAccountFor } from "@/lib/demo-accounts";
 import User from "@/models/User";
 
 // POST /api/auth/login — the ONE login for every role.
@@ -31,7 +32,33 @@ export async function POST(req) {
     // Admin account env se seed/update hota hai (agar env set ho).
     if (role === "admin") await ensureAdminUser();
 
-    const user = await User.findOne({ email });
+    let user = await User.findOne({ email });
+    // Demo accounts gmail par aa gaye hain (farmer@gmail.com waghera).
+    // Live DB mein purana account abhi @agriconnect.pk par ho to
+    // gmail se login bhi chalta hai: pehle password purane account
+    // se match hota hai, TAB email gmail par rename ho jata hai —
+    // password wahi rehta hai, role-lock bhi waisa hi rehta hai.
+    // (Ulta bhi: purani .pk email se sahi password par login ho to
+    // account gmail par aa jata hai.) Kisi aur ne wo gmail pehle
+    // register kar liya ho to rename nahi hota.
+    const demo = demoAccountFor(email);
+    if (demo && role === demo.role) {
+      if (!user) {
+        const legacy = await User.findOne({ email: demo.legacyEmail, role: demo.role });
+        if (legacy && (await checkPassword(password, legacy.passwordHash))) {
+          legacy.email = demo.email;
+          legacy.status = "active";
+          await legacy.save();
+          user = legacy;
+        }
+      } else if (email === demo.legacyEmail && user.role === demo.role && (await checkPassword(password, user.passwordHash))) {
+        const taken = await User.findOne({ email: demo.email }).select("_id").lean();
+        if (!taken) {
+          user.email = demo.email;
+          await user.save();
+        }
+      }
+    }
     if (!user || !(await checkPassword(password, user.passwordHash)))
       return NextResponse.json({ error: "Email ya password ghalat hai. Wahi email aur password daalein jis se aap ne Register kiya tha." }, { status: 401 });
     if (user.role !== role)

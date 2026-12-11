@@ -16,6 +16,7 @@ import CategoryCircles from "@/components/CategoryCircles";
 import OrderCard from "@/components/OrderCard";
 import AiAssistant from "@/components/AiAssistant";
 import ChatPanel from "@/components/ChatPanel";
+import LoaderDirectory from "@/components/LoaderDirectory";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -25,6 +26,7 @@ const NAV = [
   { href: "/farmer/dashboard#bids", label: "Live Bids", icon: "tag", urdu: "لائیو بولیاں" },
   { href: "/farmer/dashboard#orders", label: "Orders & Payments", icon: "receipt", urdu: "آرڈرز اور ادائیگی" },
   { href: "/farmer/dashboard#warehouses", label: "Warehouse Booking", icon: "warehouse", urdu: "گودام کی بکنگ" },
+  { href: "/farmer/dashboard#loaders", label: "Loaders", icon: "truck", urdu: "لوڈرز" },
   { href: "/farmer/dashboard#deliveries", label: "Delivery Tracking", icon: "truck", urdu: "ڈیلیوری کی صورتحال" },
   { href: "/farmer/dashboard#earnings", label: "Earnings & My Card", icon: "chart", urdu: "کمائی اور میرا کارڈ" },
   { href: "/farmer/dashboard#messages", label: "Messages", icon: "chat", urdu: "پیغامات" },
@@ -41,7 +43,8 @@ export default function FarmerDashboard() {
   const [warehouses, setWarehouses] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [bookingMsg, setBookingMsg] = useState("");
-  const [bookingForm, setBookingForm] = useState({ warehouseId: "", listingId: "", crop: "", quantityKg: "", startDate: "", endDate: "" });
+  const [bookingForm, setBookingForm] = useState({ warehouseId: "", listingId: "", crop: "", quantityKg: "", startDate: "", endDate: "", loaderId: "" });
+  const [loaders, setLoaders] = useState([]);
   const [category, setCategory] = useState("All");
   const [listingsLoaded, setListingsLoaded] = useState(false);
   const [form, setForm] = useState({ crop: "", category: "Wheat", quantityKg: "", pricePerKg: "", city: "", freshness: 95, urgent: false, autoAcceptTotal: "" });
@@ -57,6 +60,7 @@ export default function FarmerDashboard() {
     fetch("/api/bids").then((r) => r.json()).then((d) => setBids(d.bids || [])).catch(() => {});
     fetch("/api/weather").then((r) => r.json()).then((d) => setWeather(d.alerts || [])).catch(() => {});
     fetch("/api/warehouses").then((r) => r.json()).then((d) => setWarehouses(d.warehouses || [])).catch(() => {});
+    fetch("/api/loaders").then((r) => r.json()).then((d) => setLoaders(d.loaders || [])).catch(() => {});
     loadBookings();
   }, []);
   if (!me) return <p className="p-6 text-sm">Loading your portal…</p>;
@@ -95,7 +99,7 @@ export default function FarmerDashboard() {
       body: JSON.stringify({ ...bookingForm, quantityKg: Number(bookingForm.quantityKg) }),
     });
     const d = await res.json().catch(() => ({}));
-    setBookingMsg(res.ok ? "Booking bhej di gayi — Warehouse Manager ke Incoming Bookings mein pohanch gayi hai. Approve hote hi yahan status badal jayega." : d.error || "Booking nahi gayi, dobara try karein.");
+    setBookingMsg(res.ok ? d.message || "Booking bhej di gayi — Warehouse Manager ke Incoming Bookings mein pohanch gayi hai. Approve hote hi yahan status badal jayega." : d.error || "Booking nahi gayi, dobara try karein.");
     if (res.ok) loadBookings();
   }
   const setBooking = (k) => (e) => setBookingForm((f) => ({ ...f, [k]: e.target.value }));
@@ -224,7 +228,15 @@ export default function FarmerDashboard() {
         <p className="mt-1 text-sm text-[#5f7161]">Crop warehouse mein store karne ke liye booking bhejein — Warehouse Manager Approve kare to stock wahan add ho jata hai.</p>
         <div className="mt-3 space-y-2">
           {warehouses.map((w) => (
-            <p key={w._id} className="rounded-xl border border-[#e8ece5] px-3 py-2 text-sm"><b>{w.name}</b> · {w.city} · {w.address} · Capacity {w.capacityKg.toLocaleString()} kg</p>
+            <div key={w._id} className="rounded-xl border border-[#e8ece5] px-3 py-2.5 text-sm">
+              <p><b>{w.name}</b> · {w.city}{w.address ? ` · ${w.address}` : ""}</p>
+              <p className="mt-0.5 font-semibold text-[#14532d]">
+                Free space {(w.freeKg ?? w.capacityKg).toLocaleString()} kg · Capacity {w.capacityKg.toLocaleString()} kg
+                {w.ratePerKg ? ` · Storage rate Rs. ${w.ratePerKg}/kg` : " · Rate manager se poochein"}
+                {w.manager?.name ? ` · Manager: ${w.manager.name}` : ""}
+                {w.phone || w.manager?.phone ? ` · ${w.phone || w.manager.phone}` : ""}
+              </p>
+            </div>
           ))}
           {!warehouses.length && <p className="text-sm text-[#5f7161]">Abhi koi warehouse available nahi hai.</p>}
         </div>
@@ -235,7 +247,7 @@ export default function FarmerDashboard() {
               Warehouse
               <select required value={bookingForm.warehouseId} onChange={setBooking("warehouseId")} aria-label="Choose warehouse" className="mt-1 w-full rounded-xl border px-4 py-2.5 text-sm font-normal">
                 <option value="">Warehouse choose karein</option>
-                {warehouses.map((w) => <option key={w._id} value={w._id}>{w.name} · {w.city}</option>)}
+                {warehouses.map((w) => <option key={w._id} value={w._id}>{w.name} · {w.city} · {(w.freeKg ?? w.capacityKg).toLocaleString()} kg free{w.ratePerKg ? ` · Rs. ${w.ratePerKg}/kg` : ""}</option>)}
               </select>
             </label>
             <label className="block text-sm font-semibold">
@@ -256,6 +268,13 @@ export default function FarmerDashboard() {
             <label className="block text-sm font-semibold">
               Quantity (kg)
               <input required type="number" min="1" value={bookingForm.quantityKg} onChange={setBooking("quantityKg")} placeholder="Quantity (kg)" aria-label="Booking quantity in kg" className="mt-1 w-full rounded-xl border px-4 py-2.5 text-sm font-normal" />
+            </label>
+            <label className="block text-sm font-semibold">
+              Send Through Loader (optional)
+              <select value={bookingForm.loaderId} onChange={setBooking("loaderId")} aria-label="Choose loader to send crop to warehouse" className="mt-1 w-full rounded-xl border px-4 py-2.5 text-sm font-normal">
+                <option value="">Main khud pohanchaoon ga</option>
+                {loaders.map((l) => <option key={l._id} value={l._id}>{l.name} · {l.city || "—"}{l.ratePerKg ? ` · Rs. ${l.ratePerKg}/kg` : ""}</option>)}
+              </select>
             </label>
             <label className="block text-sm font-semibold">
               From Date
@@ -284,6 +303,11 @@ export default function FarmerDashboard() {
           ))}
           {!bookings.length && <p className="text-sm text-[#5f7161]">Abhi koi booking nahi bheji.</p>}
         </div>
+      </section>
+
+      <section id="loaders" className="mt-10 scroll-mt-24">
+        <h2 className="font-extrabold text-[#14532d]">Loaders <span className="font-urdu text-xs font-normal text-[#5f7161]">لوڈرز — apna rate khud set karte hain</span></h2>
+        <LoaderDirectory me={me} />
       </section>
 
       <section id="deliveries" className="mt-10 scroll-mt-24">

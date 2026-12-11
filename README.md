@@ -87,10 +87,21 @@ npm run seed                   # demo data Atlas mein (ek dafa)
 npm run dev                    # http://localhost:3000
 ```
 
-Seed ke starter accounts: `farmer@` / `buyer@` / `loader@` /
-`warehouse@agriconnect.pk` — normal seed par in ka password ek
-one-time random password hota hai jo sirf seed response/console
-par ek baar milta hai.
+Seed ke starter accounts: `farmer@gmail.com` / `buyer@gmail.com` /
+`loader@gmail.com` / `warehouse@gmail.com` — normal seed par in ka
+password ek one-time random password hota hai jo sirf seed
+response/console par ek baar milta hai. Har demo account sirf apne
+hi portal mein login hota hai (role-locked).
+
+**Purane live demo users (@agriconnect.pk) ko gmail par lana:**
+deploy ke baad ek baar `POST /api/seed/reset-demo-passwords` par
+JSON `{ "renameOnly": true }` bhejo (ya `POST /api/seed` par
+`{ "renameDemoEmails": true }`) — guard wahi hai:
+`SEED_ENABLED=true` + admin session ya `x-seed-secret` header.
+Sirf email badalta hai, **password wahi purana rehta hai**, aur ye
+idempotent hai (dobara bhejne par `already` aata hai). Waise gmail
+se sahi password par login karne par bhi purana account khud gmail
+par rename ho jata hai.
 (Admin in mein NAHI hai — admin sirf `ADMIN_EMAIL` / `ADMIN_PASSWORD`
 env se banta hai, neeche dekho.)
 

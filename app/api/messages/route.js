@@ -7,6 +7,7 @@ import Bid from "@/models/Bid";
 import Listing from "@/models/Listing";
 import Delivery from "@/models/Delivery";
 import WarehouseBooking from "@/models/WarehouseBooking";
+import TransportRequest from "@/models/TransportRequest";
 import Warehouse from "@/models/Warehouse";
 import Notification from "@/models/Notification";
 import User from "@/models/User";
@@ -25,7 +26,7 @@ async function connectedContactIds(session) {
     if (id && String(id) !== me) ids.add(String(id));
   };
   const [orders, messages, bookings] = await Promise.all([
-    Order.find({ $or: [{ buyer: me }, { seller: me }] }).select("buyer seller").lean(),
+    Order.find({ $or: [{ buyer: me }, { seller: me }] }).select("buyer seller warehouse pickupSource pickupName").lean(),
     Message.find({ $or: [{ sender: me }, { receiver: me }] }).select("sender receiver").lean(),
     WarehouseBooking.find(session.role === "farmer" ? { farmer: me } : {}).select("farmer warehouse").lean(),
   ]);
@@ -56,6 +57,41 @@ async function connectedContactIds(session) {
   // Loader connection: jis delivery par loader assign/accept hai,
   // us order ke buyer + farmer se chat; buyer/farmer ko apne order
   // ke loader se chat.
+  // Loader request connection: jis loader ko request bheji, us se
+  // chat; loader ko request bhejne wale (Buyer/Farmer) se chat.
+  // Warehouse destination wali request par Loader/Farmer ka
+  // Warehouse Manager se bhi chat connection banta hai.
+  const requests = await TransportRequest.find({ $or: [{ buyer: me }, { loader: me }] })
+    .select("buyer loader warehouse")
+    .lean()
+    .catch(() => []);
+  requests.forEach((r) => { add(r.buyer); add(r.loader); });
+  const requestWarehouseIds = [...new Set(requests.map((r) => r.warehouse).filter(Boolean).map(String))];
+  if (requestWarehouseIds.length) {
+    const whs = await Warehouse.find({ _id: { $in: requestWarehouseIds } }).select("manager").lean().catch(() => []);
+    whs.forEach((w) => add(w.manager));
+  }
+  if (session.role === "warehouse") {
+    const myWh = await Warehouse.find({ manager: me }).select("_id").lean().catch(() => []);
+    const myWhIds = myWh.map((w) => w._id);
+    if (myWhIds.length) {
+      const whRequests = await TransportRequest.find({ warehouse: { $in: myWhIds } })
+        .select("buyer loader")
+        .lean()
+        .catch(() => []);
+      whRequests.forEach((r) => { add(r.buyer); add(r.loader); });
+      // Buyer ne warehouse stock se crop khareedi ho to Buyer se chat.
+      const whOrders = await Order.find({ warehouse: { $in: myWhIds } }).select("buyer seller").lean().catch(() => []);
+      whOrders.forEach((o) => { add(o.buyer); add(o.seller); });
+    }
+  }
+  // Buyer/Farmer: order warehouse se pickup ho to us warehouse ke
+  // manager se chat connection.
+  const orderWarehouseIds = [...new Set(orders.map((o) => o.warehouse).filter(Boolean).map(String))];
+  if (orderWarehouseIds.length) {
+    const whs = await Warehouse.find({ _id: { $in: orderWarehouseIds } }).select("manager").lean().catch(() => []);
+    whs.forEach((w) => add(w.manager));
+  }
   const orderIds = orders.map((o) => o._id);
   const deliveries = await Delivery.find({
     $or: [{ loader: me }, ...(orderIds.length ? [{ order: { $in: orderIds } }] : [])],

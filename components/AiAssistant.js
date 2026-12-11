@@ -149,10 +149,17 @@ export default function AiAssistant({ audience = "buyer" }) {
     // saath server ko jati hai, jab tak user English/Roman na kahe.
     let preferredLang = "";
     try {
-      if (/(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|talk in urdu|speak in urdu|اردو میں بات|اردو میں جواب)/i.test(q)) {
+      // Zabaan switch chipakta hai — Urdu script, English ya Roman
+      // Urdu, jo user kahe wahi mode har agle message ke saath
+      // server ko jata hai, jab tak user khud dobara switch na kare.
+      // Roman pehle check hota hai: "roman urdu mein baat karo" mein
+      // "urdu mein baat" bhi hai, warna ulta Urdu script mode lag jata.
+      if (/(roman mein baat|roman urdu mein baat|roman mein bolo|roman urdu mein bolo|roman mein bol|speak in roman|talk in roman|reply in roman)/i.test(q)) {
+        localStorage.setItem("agc-ai-lang", "roman");
+      } else if (/(english mein baat|english me baat|english mein bolo|english me bolo|english mein bol|ab english|speak in english|talk in english|reply in english|switch to english)/i.test(q)) {
+        localStorage.setItem("agc-ai-lang", "en");
+      } else if (/(urdu mein baat|urdu me baat|mujhse urdu|mujh se urdu|urdu mein jawab|urdu mein bolo|urdu me bolo|talk in urdu|speak in urdu|reply in urdu|اردو میں بات|اردو میں جواب|اردو میں بولو)/i.test(q)) {
         localStorage.setItem("agc-ai-lang", "ur");
-      } else if (/(english mein baat|english me baat|roman mein baat|talk in english|speak in english)/i.test(q)) {
-        localStorage.removeItem("agc-ai-lang");
       }
       preferredLang = localStorage.getItem("agc-ai-lang") || "";
     } catch { preferredLang = ""; }

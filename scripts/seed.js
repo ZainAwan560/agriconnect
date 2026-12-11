@@ -31,10 +31,10 @@ async function main() {
   const stamp = { createdAt: new Date(), updatedAt: new Date() };
   const base = { phone: "", city: "", address: "", vehicleType: "", vehicleCapacityKg: 0, ratePerKg: 0, status: "active", verified: true, rating: 0, ratingCount: 0, ...stamp };
   const users = await db.collection("users").insertMany([
-    { ...base, name: "Muhammad Akram", email: "farmer@agriconnect.pk", passwordHash: pw, role: "farmer", phone: "0300-1112233", city: "Multan", address: "Chak 12, Multan Road", rating: 4.8, ratingCount: 12 },
-    { ...base, name: "Ahmed Traders", email: "buyer@agriconnect.pk", passwordHash: pw, role: "buyer", phone: "0321-4445566", city: "Karachi", address: "Sabzi Mandi, Super Highway, Karachi", rating: 4.6, ratingCount: 8 },
-    { ...base, name: "Rizwan Loader", email: "loader@agriconnect.pk", passwordHash: pw, role: "loader", phone: "0333-7778899", city: "Lahore", address: "Truck Adda, Ravi Road, Lahore", vehicleType: "Mazda Truck", vehicleCapacityKg: 6000, ratePerKg: 5, rating: 4.7, ratingCount: 15 },
-    { ...base, name: "Lahore Central Warehouse", email: "warehouse@agriconnect.pk", passwordHash: pw, role: "warehouse", phone: "042-35770000", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore" },
+    { ...base, name: "Muhammad Akram", email: "farmer@gmail.com", passwordHash: pw, role: "farmer", phone: "0300-1112233", city: "Multan", address: "Chak 12, Multan Road", rating: 4.8, ratingCount: 12 },
+    { ...base, name: "Ahmed Traders", email: "buyer@gmail.com", passwordHash: pw, role: "buyer", phone: "0321-4445566", city: "Karachi", address: "Sabzi Mandi, Super Highway, Karachi", rating: 4.6, ratingCount: 8 },
+    { ...base, name: "Rizwan Loader", email: "loader@gmail.com", passwordHash: pw, role: "loader", phone: "0333-7778899", city: "Lahore", address: "Truck Adda, Ravi Road, Lahore", vehicleType: "Mazda Truck", vehicleCapacityKg: 6000, ratePerKg: 5, serviceAreas: "Lahore, Multan, Karachi", rating: 4.7, ratingCount: 15 },
+    { ...base, name: "Lahore Central Warehouse", email: "warehouse@gmail.com", passwordHash: pw, role: "warehouse", phone: "042-35770000", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore" },
   ]);
   // Admin — SIRF env se (ADMIN_EMAIL / ADMIN_PASSWORD). Koi default
   // admin email/password code mein maujood nahi hai.
@@ -52,9 +52,9 @@ async function main() {
   }
   const farmerId = users.insertedIds[0];
   const wh = await db.collection("warehouses").insertMany([
-    { name: "Lahore Central Warehouse", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore", capacityKg: 100000, manager: users.insertedIds[3], createdAt: new Date(), updatedAt: new Date() },
-    { name: "Karachi Port Warehouse", city: "Karachi", address: "Godown 7, Keamari Warehouse Road, Near Karachi Port", capacityKg: 80000, manager: null, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Multan Grain Storage", city: "Multan", address: "Ghalla Mandi Road, Near Sabzi Mandi, Multan", capacityKg: 60000, manager: null, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Lahore Central Warehouse", city: "Lahore", address: "Plot 14, Kot Lakhpat Industrial Estate, Lahore", capacityKg: 100000, ratePerKg: 2, phone: "042-35770000", manager: users.insertedIds[3], createdAt: new Date(), updatedAt: new Date() },
+    { name: "Karachi Port Warehouse", city: "Karachi", address: "Godown 7, Keamari Warehouse Road, Near Karachi Port", capacityKg: 80000, ratePerKg: 3, phone: "", manager: null, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Multan Grain Storage", city: "Multan", address: "Ghalla Mandi Road, Near Sabzi Mandi, Multan", capacityKg: 60000, ratePerKg: 2, phone: "", manager: null, createdAt: new Date(), updatedAt: new Date() },
   ]);
   void wh;
   await db.collection("listings").insertMany([
@@ -72,7 +72,7 @@ async function main() {
   await db.collection("weatheralerts").insertMany([
     { city: "All", title: "Barish ka imkaan", message: "Agley 2 din halki barish — fasal ko dhak kar rakhein.", severity: "warning", createdAt: new Date(), updatedAt: new Date() },
   ]);
-  console.log("Seed complete — starter accounts: farmer@ / buyer@ / loader@ / warehouse@agriconnect.pk. Admin sirf env (ADMIN_EMAIL) se banta hai.");
+  console.log("Seed complete — starter accounts: farmer@gmail.com / buyer@gmail.com / loader@gmail.com / warehouse@gmail.com. Admin sirf env (ADMIN_EMAIL) se banta hai.");
   console.log(`ONE-TIME starter password (sab starter accounts ke liye, isay abhi note kar lein — dobara kahin nahi milega): ${starterPassword}`);
   process.exit(0);
 }

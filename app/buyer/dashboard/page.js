@@ -12,6 +12,7 @@ import CropCard from "@/components/CropCard";
 import CategoryCircles from "@/components/CategoryCircles";
 import Reveal from "@/components/Reveal";
 import ChatPanel from "@/components/ChatPanel";
+import LoaderDirectory from "@/components/LoaderDirectory";
 import { fmt } from "@/lib/format";
 
 const NAV = [
@@ -108,6 +109,8 @@ export default function BuyerDashboard() {
 
       <section id="transport" className="mt-10 scroll-mt-24">
         <h2 className="font-extrabold text-[#14532d]">Transport &amp; Loaders</h2>
+        <LoaderDirectory me={me} />
+        <h3 className="mt-8 font-extrabold">My Transport Jobs</h3>
         <div className="mt-2 space-y-2">
           {myDeliveries.map((d) => (
             <div key={d._id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e8ece5] p-4">

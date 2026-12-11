@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { hashPassword } from "@/lib/auth";
+import { demoAccountFor } from "@/lib/demo-accounts";
 import User from "@/models/User";
 
 // POST /api/auth/register — pehle Sign Up / Register, PHIR Login.
@@ -33,10 +34,21 @@ export async function POST(req) {
     const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
     if (adminEmail && email === adminEmail)
       return NextResponse.json({ error: "Is email se register nahi ho sakta." }, { status: 403 });
+    // Demo starter emails (farmer@gmail.com waghera + purani .pk)
+    // koi register nahi kar sakta — warna demo account atak jayega.
+    if (demoAccountFor(email))
+      return NextResponse.json({ error: "Is email se register nahi ho sakta — apni asal email use karein." }, { status: 403 });
 
     await connectDB();
     if (await User.findOne({ email }))
       return NextResponse.json({ error: "Ye email pehle se registered hai — Login karein." }, { status: 409 });
+    // Loader register karte waqt hi apna rate/vehicle de sakta hai
+    // (optional) — phir wo pehle din se Buyer/Farmer ko price ke
+    // saath dikhta hai. Baad mein Loader portal se badal bhi sakta hai.
+    const num = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
     const user = await User.create({
       name,
       email,
@@ -45,6 +57,10 @@ export async function POST(req) {
       phone: String(body.phone || "").trim(),
       city: String(body.city || "").trim(),
       address: String(body.address || "").trim(),
+      vehicleType: role === "loader" ? String(body.vehicleType || "").trim().slice(0, 80) : "",
+      vehicleCapacityKg: role === "loader" ? num(body.vehicleCapacityKg) : 0,
+      ratePerKg: role === "loader" ? num(body.ratePerKg) : 0,
+      serviceAreas: role === "loader" ? String(body.serviceAreas || "").trim().slice(0, 200) : "",
     });
     // NOTE: yahan koi session cookie NAHI set hoti — Register ke baad
     // Login lazmi hai, usi email + password se.
