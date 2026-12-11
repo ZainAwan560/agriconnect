@@ -5,6 +5,11 @@ import Order from "@/models/Order";
 import Listing from "@/models/Listing";
 import Delivery from "@/models/Delivery";
 import Notification from "@/models/Notification";
+import User from "@/models/User";
+
+// User register karna lazmi hai — populate ke liye (warna
+// MissingSchemaError, request 500; /api/listings wala bug).
+void User;
 
 // GET /api/orders — logged-in user ke apne orders (buyer/seller dono).
 export async function GET() {

@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Listing from "@/models/Listing";
 import Bid from "@/models/Bid";
+import User from "@/models/User";
+
+// User register karna lazmi hai — populate("seller"/"buyer") ke liye
+// (warna MissingSchemaError, request 500; /api/listings wala bug).
+void User;
 
 // GET /api/listings/:id — listing detail + full bid history (highest first).
 export async function GET(_req, { params }) {

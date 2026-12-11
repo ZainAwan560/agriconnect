@@ -1223,8 +1223,9 @@ export async function POST(req) {
   // alag serverless bundle hai: jo model import nahi hua, wo is function
   // ki Mongoose registry mein hota hi nahi, aur populate chalti hi
   // "Schema hasn't been registered for model \"Warehouse\"" throw kar
-  // deti thi. /api/listings sirf seller populate karta hai (User har
-  // jagah registered hai), is liye wahan sab theek tha; yahan ek hi
+  // deti thi. NOTE: /api/listings mein bhi yehi bug tha (User wahan
+  // import nahi tha) — 11 Dec 2026 ko Marketplace isi se khaali hua;
+  // ab wahan bhi User import/register hota hai. Yahan ek hi
   // bada try/catch teeno queries (listings + stock + mandi) ko bandhe
   // hue tha, is liye ek populate ki ghalti poora live-data hissa maar
   // kar jhooti "database unreachable" report ban jati thi.

@@ -6,6 +6,11 @@ import Listing from "@/models/Listing";
 import Order from "@/models/Order";
 import Delivery from "@/models/Delivery";
 import Notification from "@/models/Notification";
+import User from "@/models/User";
+
+// User register karna lazmi hai — populate ke liye (warna
+// MissingSchemaError, request 500; /api/listings wala bug).
+void User;
 
 // GET /api/bids — farmer: apni listings par aayi hui bids (pending
 // pehle); buyer: apni lagayi hui bids. Portal ke Live Bids section

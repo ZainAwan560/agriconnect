@@ -13,11 +13,21 @@ export default function MarketplacePage() {
   const [category, setCategory] = useState("All");
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const load = () => {
+    setLoadError(false);
+    fetch("/api/listings")
+      .then((r) => { if (!r.ok) throw new Error("listings"); return r.json(); })
+      .then((d) => { setListings(d.listings || []); setLoaded(true); })
+      .catch(() => { setLoadError(true); setLoaded(true); });
+  };
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get("category")) setCategory(p.get("category"));
     if (p.get("urgent") === "1") setUrgentOnly(true);
-    fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || [])).catch(() => {});
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const counts = useMemo(() => {
     const c = { All: listings.length };
@@ -27,7 +37,7 @@ export default function MarketplacePage() {
   const shown = listings.filter((l) =>
     (category === "All" || l.category === category) &&
     (!urgentOnly || l.urgent) &&
-    (!search || l.crop.toLowerCase().includes(search.toLowerCase()) || l.city.toLowerCase().includes(search.toLowerCase()))
+    (!search || (l.crop || "").toLowerCase().includes(search.toLowerCase()) || (l.city || "").toLowerCase().includes(search.toLowerCase()))
   );
   return (
     <div className="anim-page min-h-screen bg-white">
@@ -43,7 +53,14 @@ export default function MarketplacePage() {
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 4) * 90}><CropCard listing={l} /></Reveal>))}
         </div>
-        {!shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
+        {!loaded && <p className="mt-6 text-sm text-[#5f7161]">Crops load ho rahi hain…</p>}
+        {loaded && loadError && !shown.length && (
+          <p className="mt-6 text-sm text-[#5f7161]">
+            Crops load nahi ho sakin.{" "}
+            <button type="button" onClick={load} className="font-bold text-[#14532d] underline">Dobara try karein</button>
+          </p>
+        )}
+        {loaded && !loadError && !shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
       </main>
       <SiteFooter />
     </div>

@@ -2,6 +2,16 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { getSessionUser } from "@/lib/auth";
 import Listing from "@/models/Listing";
+import User from "@/models/User";
+
+// User model ko SIRF REGISTER karne ke liye import: populate("seller")
+// User model dhoondta hai, aur Next.js mein har route apna alag
+// serverless bundle hai — jo model import nahi hua wo is function ki
+// Mongoose registry mein hota hi nahi, populate MissingSchemaError
+// throw karti hai aur poori request 500 ho jati hai. (11 Dec 2026
+// live bug: isi wajah se Marketplace khaali tha — /api/listings 500,
+// homepage par fallback crops ne masla chupa diya tha.)
+void User;
 
 // GET /api/listings?category=Wheat&urgent=1 — public marketplace (live Atlas data).
 export async function GET(req) {
@@ -11,7 +21,15 @@ export async function GET(req) {
   const category = searchParams.get("category");
   if (category && category !== "All") filter.category = category;
   if (searchParams.get("urgent") === "1") filter.urgent = true;
-  const listings = await Listing.find(filter).populate("seller", "name city rating ratingCount verified").sort({ createdAt: -1 }).lean();
+  let listings;
+  try {
+    listings = await Listing.find(filter).populate("seller", "name city rating ratingCount verified").sort({ createdAt: -1 }).lean();
+  } catch {
+    // Populate kabhi fail ho jaye to bhi crops dikhni chahiyein —
+    // baghair seller detail ke hi sahi (card "Farmer" dikha dega),
+    // khaali Marketplace kabhi nahi.
+    listings = await Listing.find(filter).sort({ createdAt: -1 }).lean();
+  }
   return NextResponse.json({ listings });
 }
 

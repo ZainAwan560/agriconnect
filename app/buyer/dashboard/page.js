@@ -31,9 +31,10 @@ export default function BuyerDashboard() {
   const [category, setCategory] = useState("All");
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [listingsLoaded, setListingsLoaded] = useState(false);
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
-    fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || []));
+    fetch("/api/listings").then((r) => { if (!r.ok) throw new Error("listings"); return r.json(); }).then((d) => setListings(d.listings || [])).catch(() => {}).finally(() => setListingsLoaded(true));
     fetch("/api/orders").then((r) => r.json()).then((d) => setOrders(d.orders || [])).catch(() => {});
     fetch("/api/deliveries").then((r) => r.json()).then((d) => setDeliveries(d.deliveries || [])).catch(() => {});
   }, []);
@@ -46,7 +47,7 @@ export default function BuyerDashboard() {
   const shown = listings.filter((l) =>
     (category === "All" || l.category === category) &&
     (!urgentOnly || l.urgent) &&
-    (!search || l.crop.toLowerCase().includes(search.toLowerCase()) || l.city.toLowerCase().includes(search.toLowerCase()))
+    (!search || (l.crop || "").toLowerCase().includes(search.toLowerCase()) || (l.city || "").toLowerCase().includes(search.toLowerCase()))
   );
   const myOrderIds = new Set(orders.map((o) => o._id));
   const myDeliveries = deliveries.filter((d) => d.order && myOrderIds.has(d.order));
@@ -62,7 +63,8 @@ export default function BuyerDashboard() {
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((l, i) => (<Reveal key={l._id} variant="zoom" delay={(i % 3) * 90}><CropCard listing={l} /></Reveal>))}
       </div>
-      {!shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
+      {!listingsLoaded && <p className="mt-6 text-sm text-[#5f7161]">Loading crops…</p>}
+      {listingsLoaded && !shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
 
       <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant /></div>
 

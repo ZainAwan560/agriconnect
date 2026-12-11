@@ -38,9 +38,10 @@ export default function FarmerDashboard() {
   const [weather, setWeather] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [category, setCategory] = useState("All");
+  const [listingsLoaded, setListingsLoaded] = useState(false);
   const [form, setForm] = useState({ crop: "", category: "Wheat", quantityKg: "", pricePerKg: "", city: "", freshness: 95, urgent: false, autoAcceptTotal: "" });
   const [msg, setMsg] = useState("");
-  const loadListings = () => fetch("/api/listings").then((r) => r.json()).then((d) => setListings(d.listings || [])).catch(() => {});
+  const loadListings = () => fetch("/api/listings").then((r) => { if (!r.ok) throw new Error("listings"); return r.json(); }).then((d) => setListings(d.listings || [])).catch(() => {}).finally(() => setListingsLoaded(true));
   useEffect(() => {
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user));
     loadListings();
@@ -132,7 +133,8 @@ export default function FarmerDashboard() {
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {shownMine.map((l) => <CropCard key={l._id} listing={l} />)}
         </div>
-        {!shownMine.length && <p className="mt-3 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
+        {!listingsLoaded && <p className="mt-3 text-sm text-[#5f7161]">Crops load ho rahi hain…</p>}
+        {listingsLoaded && !shownMine.length && <p className="mt-3 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
       </section>
 
       <form id="add" onSubmit={addCrop} className="mt-10 scroll-mt-24 space-y-3 rounded-3xl border border-[#e8ece5] p-5">
