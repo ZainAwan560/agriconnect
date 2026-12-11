@@ -1,5 +1,7 @@
-// THE single login page — /login. ORIGINAL preview design: FIXED
-// one-screen screen (koi scroll nahi), full-page agriculture photo
+// THE single login page — /login. ORIGINAL preview design:
+// full-page agriculture photo backdrop par card; page NORMAL scroll
+// hota hai (koi fixed/overflow trap nahi) taake chhoti phone screen
+// par bhi Password field aur button scroll karke mil jayein.
 // backdrop par safed form card (card ke andar role photo header hai —
 // components/LoginForm), neeche Back to Home / Register ki ek row,
 // aur card ke neeche AgriConnect tagline.
@@ -11,12 +13,12 @@ export const metadata = { title: "Login — AgriConnect" };
 
 export default function LoginPage() {
   return (
-    <main className="fixed inset-0 z-[60] overflow-hidden bg-[#0b3d20]">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    <main className="relative min-h-[100dvh] bg-[#0b3d20]">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <Image src="/images/login-hero.jpg" alt="" fill priority className="object-cover" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#0b3d20]/70 via-[#14532d]/55 to-[#0b3d20]/85" />
       </div>
-      <div className="relative flex h-full flex-col items-center justify-center px-3 py-3">
+      <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-3 py-8">
         <div className="anim-page w-full max-w-md overflow-hidden rounded-3xl border border-[#e3edd8] bg-white shadow-[0_28px_64px_rgba(0,0,0,0.45)]">
           <LoginForm />
           <div className="flex items-center justify-between border-t border-[#eef3e6] px-4 py-3 text-[13px] sm:px-5">

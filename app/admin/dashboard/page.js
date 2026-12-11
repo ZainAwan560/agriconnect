@@ -172,9 +172,9 @@ export default function AdminDashboard() {
 
   return (
     <PortalShell user={me} nav={NAV} title="Admin Control Centre" onLogout={async () => { await fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); router.push("/"); router.refresh(); }}>
-      {err && <p role="alert" className="mb-4 rounded-xl bg-[#fee2e2] px-4 py-2.5 text-sm font-medium text-[#991b1b]">{err}</p>}
-      {msg && <p className="mb-4 rounded-xl bg-[#dcfce7] px-4 py-2.5 text-sm font-medium text-[#166534]">{msg}</p>}
-      {!data && <p className="text-sm text-[#5f7161]">Loading the full system from the live database…</p>}
+      {err && <p data-portal-always="true" role="alert" className="mb-4 rounded-xl bg-[#fee2e2] px-4 py-2.5 text-sm font-medium text-[#991b1b]">{err}</p>}
+      {msg && <p data-portal-always="true" className="mb-4 rounded-xl bg-[#dcfce7] px-4 py-2.5 text-sm font-medium text-[#166534]">{msg}</p>}
+      {!data && <p data-portal-always="true" className="text-sm text-[#5f7161]">Loading the full system from the live database…</p>}
 
       {data && (
         <>

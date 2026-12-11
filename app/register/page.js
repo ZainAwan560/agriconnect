@@ -1,4 +1,7 @@
-// /register — wahi single fixed one-screen page, register mode mein.
+// /register — wahi login page, register mode mein. Page NORMAL
+// scroll hota hai: form screen se lamba ho to neeche scroll karke
+// Password field aur Register button tak pohncha ja sakta hai,
+// aur wapas upar bhi — koi fixed-height trap nahi hai.
 // ORIGINAL preview design: full-page agriculture photo backdrop,
 // safed card (andar photo header), neeche Back to Home / Login row.
 import Image from "next/image";
@@ -9,12 +12,12 @@ export const metadata = { title: "Register — AgriConnect" };
 
 export default function RegisterPage() {
   return (
-    <main className="fixed inset-0 z-[60] overflow-hidden bg-[#0b3d20]">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    <main className="relative min-h-[100dvh] bg-[#0b3d20]">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <Image src="/images/login-hero.jpg" alt="" fill priority className="object-cover" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#0b3d20]/70 via-[#14532d]/55 to-[#0b3d20]/85" />
       </div>
-      <div className="relative flex h-full flex-col items-center justify-center overflow-y-auto px-3 py-3">
+      <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-3 py-8">
         <div className="anim-page w-full max-w-md overflow-hidden rounded-3xl border border-[#e3edd8] bg-white shadow-[0_28px_64px_rgba(0,0,0,0.45)]">
           <LoginForm initialMode="register" />
           <div className="flex items-center justify-between border-t border-[#eef3e6] px-4 py-3 text-[13px] sm:px-5">

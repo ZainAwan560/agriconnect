@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { connectDB } from "@/lib/mongodb";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, seedAccessAllowed } from "@/lib/auth";
 import User from "@/models/User";
 import Warehouse from "@/models/Warehouse";
 import Listing from "@/models/Listing";
@@ -35,7 +35,9 @@ import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
 // baar wapas karta hai (operator ke liye). Admin sirf ADMIN_EMAIL /
 // ADMIN_PASSWORD env se banta hai; env missing ho to admin nahi banta.
 export async function POST(request) {
-  if (process.env.SEED_ENABLED !== "true")
+  // Guard: SEED_ENABLED=true ke SAATH admin session ya
+  // x-seed-secret header (SEED_SECRET env) lazmi hai — warna 403.
+  if (!(await seedAccessAllowed(request)))
     return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
   let body = {};
   try {

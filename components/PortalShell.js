@@ -13,7 +13,15 @@
 //    neeche Help / Settings / Logout.
 //  • Neeche chhota footer (logo + tagline + copyright).
 // Urdu SIRF Farmer dashboard mein, halki si — baaki portals fully English.
-import { useEffect, useMemo, useState } from "react";
+//
+// HAR MENU OPTION APNA ALAG PAGE: dashboard ke saare sections ek hi
+// lambi page par stacked NAHI hain. Toggle/sidebar mein jis option par
+// click karo, sirf wahi section apne page ki tarah khulta hai (URL hash
+// bhi badal jata hai, masalan /farmer/dashboard#bids); baaki sections
+// upar/neeche nazar nahi aate. Bina hash ke portal ka home page dikhta
+// hai. Sections mounted rehte hain (sirf hidden hote hain) taake form
+// aur AI Assistant ki chat page badalne par reset na ho.
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -194,6 +202,36 @@ function NotificationsBell() {
   );
 }
 
+// Dashboard children ko "pages" mein baantta hai: jis top-level section
+// ki id menu ke kisi hash se milti hai wo apna page hai; bina id wala
+// content portal ka home page hai. Sirf active page visible rehta hai,
+// baaki display:none — content, buttons aur state sab waisa ka waisa.
+// data-portal-always wale banners (Admin ke err/msg) har page par
+// dikhte hain.
+export function pageChildren(children, sectionIds, activeId) {
+  return Children.map(children, (child) => {
+    if (!isValidElement(child)) return child;
+    if (child.type === Fragment) {
+      return cloneElement(child, null, pageChildren(child.props.children, sectionIds, activeId));
+    }
+    const id = child.props.id;
+    if (id && sectionIds.has(id)) {
+      const visible = id === activeId;
+      return cloneElement(child, {
+        className: `${child.props.className || ""}${visible ? " anim-page" : ""}`,
+        style: { ...(child.props.style || {}), marginTop: 0, ...(visible ? {} : { display: "none" }) },
+        "aria-hidden": visible ? undefined : true,
+      });
+    }
+    if (child.props["data-portal-always"]) return child;
+    if (!activeId) return child;
+    return cloneElement(child, {
+      style: { ...(child.props.style || {}), display: "none" },
+      "aria-hidden": true,
+    });
+  });
+}
+
 export default function PortalShell({ user, nav, title, children, onLogout }) {
   const pathname = usePathname();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -204,8 +242,24 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
     try { setLang(window.localStorage.getItem("agc-lang") === "ur" ? "ur" : "en"); } catch { /* private mode */ }
     const onHash = () => setHash(window.location.hash);
     onHash();
+    // Menu / page ke andar ke same-page links (masalan "#add" wala
+    // button) bhi naya page kholte hain: click par hash foran set karo,
+    // warna Next ka pushState hashchange fire nahi karta aur purana
+    // page hi dikhta rehta.
+    const onClick = (e) => {
+      const a = e.target.closest?.("a[href]");
+      if (!a) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.pathname === window.location.pathname) setHash(url.hash);
+    };
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onHash);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("popstate", onHash);
+      document.removeEventListener("click", onClick, true);
+    };
   }, []);
   const toggleLang = () => {
     setLang((l) => {
@@ -220,15 +274,30 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
     [nav, menuSearch]
   );
   const mainHref = nav[0]?.href || pathname;
+  const sectionIds = useMemo(
+    () => new Set(nav.map((n) => n.href.split("#")[1]).filter(Boolean)),
+    [nav]
+  );
+  const activeId = hash.startsWith("#") && sectionIds.has(hash.slice(1)) ? hash.slice(1) : "";
   const isActive = (n) => {
     const [p, h] = n.href.split("#");
     if (p !== pathname) return false;
-    if (h) return hash === `#${h}`;
-    return !hash || nav.every((x) => !x.href.includes("#") || x.href.split("#")[0] !== pathname);
+    return h ? activeId === h : !activeId;
   };
   const settingsItem = nav.find((n) => /profile|rates/i.test(n.label)) || nav[nav.length - 1];
   const helpItem = nav.find((n) => /complaint|support/i.test(n.label)) || settingsItem;
-  const heading = title || nav.find((n) => isActive(n))?.label || `${ROLE_LABEL[user.role] || "Portal"}`;
+  const activeNav = nav.find((n) => isActive(n));
+  const heading = activeId && activeNav ? activeNav.label : title || activeNav?.label || `${ROLE_LABEL[user.role] || "Portal"}`;
+  // Naya page khulte hi upar se shuru ho — purane page ki scroll
+  // position naye page par carry nahi hoti.
+  const firstHash = useRef(true);
+  useEffect(() => {
+    if (firstHash.current) {
+      firstHash.current = false;
+      if (!hash) return;
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [hash]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -517,7 +586,7 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
             </div>,
             document.body
           )}
-        <main className="portal-main anim-page mx-auto w-full max-w-6xl bg-white px-4 py-5">{children}</main>
+        <main className="portal-main anim-page mx-auto w-full max-w-6xl bg-white px-4 py-5">{pageChildren(children, sectionIds, activeId)}</main>
         <footer className="border-t border-[#e8ece5] bg-white">
           <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-2 px-4 py-4 sm:flex-row sm:justify-between">
             <LeafLogo />

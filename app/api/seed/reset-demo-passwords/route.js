@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, seedAccessAllowed } from "@/lib/auth";
 import User from "@/models/User";
 import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
 
@@ -13,8 +13,10 @@ import { DEMO_EMAILS, recoveryPassword } from "@/lib/demo-accounts";
 // SEED_ENABLED=true na ho to 403. Listings / warehouses / mandi
 // data bilkul nahi badalta. Admin account NAHI chhoota — admin
 // hamesha ADMIN_EMAIL / ADMIN_PASSWORD env se chalta hai.
-export async function POST() {
-  if (process.env.SEED_ENABLED !== "true")
+export async function POST(request) {
+  // Guard: SEED_ENABLED=true ke SAATH admin session ya
+  // x-seed-secret header (SEED_SECRET env) lazmi hai — warna 403.
+  if (!(await seedAccessAllowed(request)))
     return NextResponse.json({ error: "Seed disabled hai." }, { status: 403 });
   try {
     await connectDB();
