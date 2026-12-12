@@ -5,8 +5,15 @@ import "./globals.css";
 // (components/SiteHeader.js, components/SiteFooter.js); portals
 // components/PortalShell.js istemal karte hain.
 export const metadata = {
-  title: "AgriConnect — Connecting Farmers. Empowering Agriculture.",
+  title: "AgriConnect",
   description: "Farmers, buyers, loaders and warehouses — one connected agriculture marketplace with secure held payments and a live AI Assistant.",
+  // Browser tab favicon: wahi asal AgriConnect logo jo navbar mein
+  // hai (app/icon.svg + app/apple-icon.png, LeafLogoMark ki copy).
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    shortcut: ["/icon.svg"],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }) {

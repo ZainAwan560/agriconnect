@@ -1,40 +1,22 @@
 "use client";
-// AI Assistant — ORIGINAL preview wala premium dedicated chat:
-// deep-green gradient header (gold spark avatar, LIVE pill, audience
-// subtitle), white bordered assistant bubbles, green-gradient user
-// bubbles, suggestion chips, typing dots, aur pill composer (mic +
-// round send button). Har sawal /api/ai/assistant ko jata hai jo LIVE
-// Atlas data padh kar sirf usi sawal ka jawab deta hai — "aap kaun
-// hain?" par assistant ki pehchan, "main kaun hoon?" par user ki
-// apni pehchan. Voice input: pehle getUserMedia se asal Allow prompt,
-// phir recognition; sentence mukammal ho to khud send ho jata hai.
+// AI Assistant chat — saada, saaf messaging-app wala design (jaise
+// kisi banday se chat ho rahi ho): safed header, halka sabz chat
+// background, assistant ke safed bubbles, user ke gehre sabz bubbles,
+// neeche gol input bar (mic + send). Koi suggestion questions /
+// chips NAHI hain — user jo dil chahe khud likhta hai. Koi gradient,
+// glow ya robot wala AI look bhi nahi; rang AgriConnect ke apne
+// sabz/safed theme ke hain. AI chat mein double-tick / read-tick
+// system BILKUL NAHI hai (user ka hukum) — bubble ke neeche sirf
+// waqt dikhta hai, koi sent/read tick nahi. (Banday-se-banday
+// wali Messages chat apni jagah waisi hi hai; ye pabandi sirf
+// AI Assistant chat par hai.)
+// Har sawal /api/ai/assistant ko jata hai jo LIVE Atlas data padh
+// kar sirf usi sawal ka jawab deta hai — "aap kaun hain?" par
+// assistant ki pehchan, "main kaun hoon?" par user ki apni pehchan.
+// Voice input: pehle getUserMedia se asal Allow prompt, phir
+// recognition; sentence mukammal ho to khud send ho jata hai.
 import { useEffect, useRef, useState } from "react";
-import { NavIcon } from "./PortalShell";
-
-const CHIPS = {
-  buyer: [
-    "Assalam o Alaikum",
-    "Main kaun hoon?",
-    "How much wheat is in stock?",
-    "Aaj wheat ka mandi rate kya hai?",
-    "Warehouse mein kya para hai?",
-    "Loader ka rate kya hai?",
-    "Mera order kahan hai?",
-    "What is on Urgent Sale right now?",
-    "Which crop is the cheapest?",
-  ],
-  farmer: [
-    "Assalam o Alaikum",
-    "Main kaun hoon?",
-    "Meri boli kitni aayi?",
-    "Meri kamai kitni hai?",
-    "Mera order kahan hai?",
-    "Aaj wheat ka mandi rate kya hai?",
-    "Warehouse mein kya para hai?",
-    "Loader ka rate kya hai?",
-    "How much wheat is in stock?",
-  ],
-};
+import { LeafLogoMark } from "./LeafLogo";
 
 const WELCOME = {
   farmer:
@@ -68,7 +50,18 @@ function stripMarkdown(text) {
   out = out.replace(/^#{1,6}\s+/gm, "");
   out = out.replace(/^>\s?/gm, "");
   out = out.replace(/\*\*/g, "");
+  // AI jawab mein double-tick nishan kabhi screen par na aaye —
+  // tick system AI chat se mukammal hata diya gaya hai.
+  out = out.replace(/✓{2,}/g, "");
   return out.trim();
+}
+
+// Bubble ke neeche chhota sa waqt, jaise aam chat apps mein hota
+// hai ("11:42 PM"). Welcome message ka waqt nahi dikhta (time null)
+// taake server/client render mein farq na aaye.
+function clockTime(ts) {
+  if (!ts) return "";
+  return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 export default function AiAssistant({ audience = "buyer" }) {
@@ -88,10 +81,21 @@ export default function AiAssistant({ audience = "buyer" }) {
     try { setLangMode(localStorage.getItem("agc-ai-lang") || ""); } catch { /* ignore */ }
   }, []);
   const scrollRef = useRef(null);
+  const inputRef = useRef(null);
+  // Naya message / typing dots aate hi chat narmi se sab se neeche
+  // scroll ho jati hai, jaise aam chat apps mein hota hai.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [msgs, busy]);
+  // Input bar lambi baat par khud barhta hai (zyada se zyada ~4
+  // lines), phir andar scroll hota hai — screen kabhi nahi phat-ti.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [input]);
 
   // Agar server se jawab kisi wajah se na aaye (function error, ghalat
   // JSON, connection drop) to bhi user ko kabhi ek generic network error
@@ -201,7 +205,7 @@ export default function AiAssistant({ audience = "buyer" }) {
       .slice(-10)
       .map((m) => ({ role: m.from === "me" ? "user" : "assistant", content: m.text }))
       .filter((m) => m.content && m.content.trim());
-    setMsgs((m) => [...m, { from: "me", text: q }]);
+    setMsgs((m) => [...m, { from: "me", text: q, time: Date.now() }]);
     setBusy(true);
     // Urdu mode chipakta hai: "mujhse Urdu mein baat karo" kehne par
     // pasandeeda zabaan mehfooz ho jati hai aur har agle message ke
@@ -229,9 +233,9 @@ export default function AiAssistant({ audience = "buyer" }) {
       let d = null;
       try { d = JSON.parse(raw); } catch { d = null; }
       const reply = d && typeof d.reply === "string" && d.reply.trim() ? stripMarkdown(d.reply) : null;
-      setMsgs((m) => [...m, { from: "ai", text: reply || stripMarkdown(localFallback(q)) }]);
+      setMsgs((m) => [...m, { from: "ai", text: reply || stripMarkdown(localFallback(q)), time: Date.now() }]);
     } catch {
-      setMsgs((m) => [...m, { from: "ai", text: stripMarkdown(localFallback(q)) }]);
+      setMsgs((m) => [...m, { from: "ai", text: stripMarkdown(localFallback(q)), time: Date.now() }]);
     }
     setBusy(false);
   }
@@ -296,85 +300,122 @@ export default function AiAssistant({ audience = "buyer" }) {
       });
   }
 
-  const chips = CHIPS[audience] || CHIPS.buyer;
   return (
-    <section className="overflow-hidden rounded-3xl border border-[#dce8d2] bg-white shadow-sm" aria-label="AI Assistant chat">
-      <header className="flex items-center gap-3 bg-gradient-to-r from-[#14532d] to-[#0b3d20] px-4 py-3.5 text-white">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#f59e0b] to-[#d97706] shadow">
-          <NavIcon name="spark" className="h-6 w-6" />
+    // Poori chat ek band dibba hai: header upar, messages beech mein
+    // (andar scroll), input bar neeche chipka hua. Height phone ki
+    // screen (dvh) se bandhi hai — keyboard khulte hi dibba chhota
+    // ho jata hai aur input bar keyboard ke upar rehta hai, kabhi
+    // us ke peeche nahi chhupta. Desktop par height wahin ruk jati
+    // hai jahan chat parhna asaan hai.
+    <section
+      className="flex h-[min(34rem,calc(100dvh-10.5rem))] min-h-[26rem] flex-col overflow-hidden rounded-3xl border border-[#e3edd8] bg-white shadow-[0_1px_3px_rgba(20,40,20,0.06)]"
+      aria-label="AI Assistant chat"
+    >
+      {/* Header: saada safed, jaise kisi banday se chat khuli ho —
+          sabz gol nishan, naam, neeche chhoti si halat wali line. */}
+      <header className="flex shrink-0 items-center gap-3 border-b border-[#eef3e6] bg-[#fbfdf8] px-4 py-3">
+        {/* Asal AgriConnect logo — wahi LeafLogoMark jo navbar /
+            portals mein lagta hai, koi generic leaf nishan nahi. */}
+        <span className="relative shrink-0" aria-hidden="true">
+          <LeafLogoMark />
+          <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#fbfdf8] bg-[#22c55e]" />
         </span>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="flex items-center gap-2 font-extrabold">
-            AI Assistant
-            <span className="flex items-center gap-1.5 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4ade80]" /> Live
-            </span>
-          </p>
-          <p className="truncate text-xs text-[#bbf7d0]">{SUBTITLE[audience] || SUBTITLE.buyer}</p>
+          <p className="truncate text-[15px] font-semibold text-[#1a2e1a]">AI Assistant</p>
+          <p className="truncate text-xs text-[#5f7161]">{busy ? "Typing…" : SUBTITLE[audience] || SUBTITLE.buyer}</p>
         </div>
         <button
           type="button"
           onClick={newConversation}
           disabled={busy}
           aria-label="New conversation — clear this chat"
-          className="shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/25 disabled:opacity-60"
+          className="shrink-0 rounded-full border border-[#dce8d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#14532d] transition hover:bg-[#f0fdf4] disabled:opacity-50"
         >
           New chat
         </button>
       </header>
-      <div ref={scrollRef} className="h-80 space-y-2.5 overflow-y-auto overscroll-contain bg-[#fbfdf8] p-4">
+
+      {/* Messages: halka sabz background (Messages wali chat jaisa),
+          assistant ke safed bubbles left, user ke gehre sabz right.
+          Ek hi banday ke lagatar messages qareeb qareeb, doosre ki
+          baari par zyada fasla — bilkul aam chat ki tarah. */}
+      <div ref={scrollRef} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#eef4e6] px-3.5 py-4 sm:px-5">
         {msgs.map((m, i) => {
           // Urdu script wala bubble Nastaliq font + RTL direction
           // mein dikhta hai, taake اردو jawab sahi parha jaye.
           const urduText = /[؀-ۿݐ-ݿ]/.test(m.text);
+          const mine = m.from === "me";
+          const sameAsPrev = i > 0 && msgs[i - 1].from === m.from;
           return (
-            <div
-              key={i}
-              dir="auto"
-              className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-sm ${urduText ? "font-urdu" : "leading-relaxed"} ${
-                m.from === "me"
-                  ? "ml-auto rounded-br-md bg-gradient-to-br from-[#16a34a] to-[#14532d] text-white shadow-sm"
-                  : "rounded-bl-md border border-[#e3edd8] bg-white text-[#1a2e1a] shadow-[0_1px_2px_rgba(20,40,20,0.05)]"
-              }`}
-            >
-              {m.text}
+            <div key={i} className={`flex ${mine ? "justify-end" : "justify-start"} ${i === 0 ? "" : sameAsPrev ? "mt-1" : "mt-3.5"}`}>
+              <div
+                dir="auto"
+                className={`max-w-[84%] whitespace-pre-line break-words rounded-2xl px-3.5 py-2.5 text-[15px] shadow-[0_1px_1px_rgba(20,40,20,0.08)] [overflow-wrap:anywhere] sm:max-w-[72%] ${urduText ? "font-urdu" : "leading-[1.45]"} ${
+                  mine ? "rounded-br-md bg-[#14532d] text-white" : "rounded-bl-md bg-white text-[#1a2e1a]"
+                }`}
+              >
+                {m.text}
+                {/* Sirf waqt — koi double tick / read tick nahi. */}
+                {m.time ? (
+                  <span className={`mt-1 block text-right text-[10.5px] leading-none ${mine ? "text-white/65" : "text-[#8aa184]"}`}>
+                    {clockTime(m.time)}
+                  </span>
+                ) : null}
+              </div>
             </div>
           );
         })}
         {busy && (
-          <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-[#e3edd8] bg-white px-3.5 py-3 shadow-sm" style={{ width: "fit-content" }} aria-label="AI is typing">
-            <span className="h-2 w-2 animate-bounce rounded-full bg-[#16a34a]" />
-            <span className="h-2 w-2 animate-bounce rounded-full bg-[#16a34a]" style={{ animationDelay: "0.15s" }} />
-            <span className="h-2 w-2 animate-bounce rounded-full bg-[#16a34a]" style={{ animationDelay: "0.3s" }} />
+          <div className="mt-3.5 flex justify-start" aria-label="AI Assistant is typing">
+            <div className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-white px-3.5 py-3 shadow-[0_1px_1px_rgba(20,40,20,0.08)]">
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8aa184]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8aa184]" style={{ animationDelay: "0.15s" }} />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8aa184]" style={{ animationDelay: "0.3s" }} />
+            </div>
           </div>
         )}
       </div>
-      <div className="ndugu-scroll flex gap-1.5 overflow-x-auto px-4 pb-2 pt-1 sm:flex-wrap sm:overflow-visible">
-        {chips.map((c) => (
-          <button key={c} type="button" onClick={() => send(c)} className="shrink-0 rounded-full border border-[#dce8d2] px-3 py-1.5 text-xs font-semibold text-[#14532d] transition hover:bg-[#f0fdf4]">
-            {c}
-          </button>
-        ))}
-      </div>
-      <form className="flex items-center gap-2 border-t border-[#eef3e6] p-3" onSubmit={(e) => { e.preventDefault(); send(); }}>
+
+      {/* Input bar: gol safed khana, saath mic aur sabz send button.
+          Lambi baat par khana barhta hai; Enter = send, Shift+Enter
+          = nayi line. Neeche safe-area ki jagah bhi hai taake phone
+          ki navigation bar button ko na dhake. */}
+      <form
+        className="flex shrink-0 items-end gap-2 border-t border-[#eef3e6] bg-[#fbfdf8] px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+        onSubmit={(e) => { e.preventDefault(); send(); inputRef.current?.focus(); }}
+      >
         <button
           type="button"
           onClick={mic}
           disabled={asking}
           aria-label={listening ? "Listening — tap to stop" : "Voice input"}
-          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border transition ${listening ? "border-[#fecaca] bg-[#fee2e2] text-[#b91c1c]" : "border-[#dce8d2] bg-[#f4f8ec] text-[#14532d]"} disabled:opacity-60`}
+          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition ${listening ? "bg-[#fee2e2] text-[#b91c1c]" : "bg-[#eef6e4] text-[#14532d] hover:bg-[#e2f0d2]"} disabled:opacity-50`}
         >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z" /><path d="M5 11a7 7 0 0 0 14 0" /><path d="M12 18v3" /></svg>
         </button>
-        <input
+        <textarea
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          rows={1}
           dir="auto"
-          placeholder={asking ? "Asking for microphone permission — choose Allow…" : langMode === "ur" ? "اپنا سوال اردو میں لکھیں…" : langMode === "en" ? "Write your question…" : farmer ? "Apne farm ke baare mein poochein…" : "Apna sawal likhein…"}
-          aria-label="Your question"
-          className="w-full rounded-full border border-[#dce8d2] bg-white px-4 py-2.5 text-sm"
+          enterKeyHint="send"
+          placeholder={asking ? "Microphone ki permission dein — Allow choose karein…" : listening ? "Sun raha hoon, bol dein…" : langMode === "ur" ? "اپنا سوال اردو میں لکھیں…" : langMode === "en" ? "Write your message…" : farmer ? "Apne farm ke baare mein poochein…" : "Apna message likhein…"}
+          aria-label="Your message"
+          className="max-h-28 min-w-0 flex-1 resize-none rounded-3xl border border-[#dce8d2] bg-white px-4 py-2.5 text-[15px] leading-[1.4] text-[#1a2e1a] placeholder:text-[#8aa184]"
         />
-        <button type="submit" aria-label="Send message" className="btn-premium grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#14532d] text-white">
+        <button
+          type="submit"
+          disabled={!input.trim() || busy}
+          aria-label="Send message"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#14532d] text-white transition hover:bg-[#166534] disabled:opacity-40"
+        >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87l.01 6.53Z" /></svg>
         </button>
       </form>
