@@ -350,7 +350,9 @@ export default function FarmerDashboard() {
         <div className="mt-3"><ChatPanel me={me} /></div>
       </section>
 
-      <div id="assistant" className="mt-10 scroll-mt-24">
+      {/* AI Assistant = poori screen ki chat (WhatsApp style) —
+          PortalShell is page par header/search/footer chhupa deta hai. */}
+      <div id="assistant" className="h-full">
         <AiAssistant audience="farmer" />
       </div>
     </PortalShell>

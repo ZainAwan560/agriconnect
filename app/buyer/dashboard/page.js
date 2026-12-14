@@ -74,7 +74,9 @@ export default function BuyerDashboard() {
       {!listingsLoaded && <p className="mt-6 text-sm text-[#5f7161]">Loading crops…</p>}
       {listingsLoaded && !shown.length && <p className="mt-6 text-sm text-[#5f7161]">Is category mein abhi koi crop nahi hai.</p>}
 
-      <div id="ai" className="mt-10 scroll-mt-24"><AiAssistant /></div>
+      {/* AI Assistant = poori screen ki chat (WhatsApp style) —
+          PortalShell is page par header/search/footer chhupa deta hai. */}
+      <div id="ai" className="h-full"><AiAssistant /></div>
 
       <section id="orders" className="mt-10 scroll-mt-24">
         <h2 className="font-extrabold text-[#14532d]">My Orders</h2>

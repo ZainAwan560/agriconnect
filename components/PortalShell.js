@@ -287,6 +287,20 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
     [nav]
   );
   const activeId = hash.startsWith("#") && sectionIds.has(hash.slice(1)) ? hash.slice(1) : "";
+  // AI Assistant page (Farmer #assistant / Buyer #ai) POORI screen par
+  // sirf chat hai — WhatsApp ki tarah: na portal header, na Search
+  // menu bar, na sidebar, na neeche AgriConnect footer/logo. Sirf
+  // chat ka apna header (logo avatar + AI Assistant + online),
+  // messages aur neeche input bar. Toggle tak rasai chat header ke
+  // chhote menu (⋮) button se hai, jo yehi drawer kholta hai
+  // (agc:open-portal-menu event) — desktop par bhi, kyunke chat page
+  // par sidebar chhupa hota hai.
+  const chatPage = activeId === "ai" || activeId === "assistant";
+  useEffect(() => {
+    const onOpenMenu = () => setMobileNavOpen(true);
+    window.addEventListener("agc:open-portal-menu", onOpenMenu);
+    return () => window.removeEventListener("agc:open-portal-menu", onOpenMenu);
+  }, []);
   const isActive = (n) => {
     const [p, h] = n.href.split("#");
     if (p !== pathname) return false;
@@ -310,7 +324,7 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
   useEffect(() => {
     if (!mobileNavOpen) return;
     const onKey = (e) => { if (e.key === "Escape") setMobileNavOpen(false); };
-    const onResize = () => { if (window.innerWidth >= 768) setMobileNavOpen(false); };
+    const onResize = () => { if (!chatPage && window.innerWidth >= 768) setMobileNavOpen(false); };
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     const prevOverflow = document.body.style.overflow;
@@ -320,7 +334,7 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
       window.removeEventListener("resize", onResize);
       document.body.style.overflow = prevOverflow;
     };
-  }, [mobileNavOpen]);
+  }, [mobileNavOpen, chatPage]);
 
   const navLabel = (n, inDrawer) => (
     <span className="min-w-0 flex-1 leading-tight">
@@ -341,9 +355,10 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
   );
 
   return (
-    <div className="anim-fade min-h-screen bg-white md:flex">
-      {/* Desktop sidebar — Ndugu style: clean white, light border */}
-      <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-[#e8ece5] bg-white md:flex">
+    <div className={chatPage ? "anim-fade h-dvh overflow-hidden bg-white" : "anim-fade min-h-screen bg-white md:flex"}>
+      {/* Desktop sidebar — Ndugu style: clean white, light border.
+          Chat page par sidebar bhi nahi — poori screen sirf chat. */}
+      <aside className={chatPage ? "hidden" : "sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-[#e8ece5] bg-white md:flex"}>
         <div className="border-b border-[#f1f4ec] px-4 pb-3 pt-4">
           <LeafLogo />
           <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#f0fdf4] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#166534]">
@@ -404,8 +419,10 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 border-b border-[#e8ece5] bg-white/95 shadow-[0_1px_8px_rgba(20,40,20,0.04)] backdrop-blur">
+      <div className={chatPage ? "h-full min-w-0" : "min-w-0 flex-1"}>
+        {/* Chat page par portal header (title, bell, Logout, Search
+            menu bar) bilkul nahi — sirf chat ka apna header hai. */}
+        <header className={chatPage ? "hidden" : "sticky top-0 z-20 border-b border-[#e8ece5] bg-white/95 shadow-[0_1px_8px_rgba(20,40,20,0.04)] backdrop-blur"}>
           <div className="flex items-center gap-3 px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2.5 md:hidden">
               <button
@@ -497,7 +514,7 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
         {/* Mobile nav — HALF-page drawer (original design) */}
         {mobileNavOpen &&
           createPortal(
-            <div className="fixed inset-0 z-[70] md:hidden" role="dialog" aria-modal="true" aria-label="Portal menu">
+            <div className={`fixed inset-0 z-[70] ${chatPage ? "" : "md:hidden"}`} role="dialog" aria-modal="true" aria-label="Portal menu">
               <button
                 type="button"
                 aria-label="Close portal menu"
@@ -604,8 +621,10 @@ export default function PortalShell({ user, nav, title, children, onLogout }) {
             </div>,
             document.body
           )}
-        <main className="portal-main anim-page mx-auto w-full max-w-6xl bg-white px-4 py-5">{pageChildren(children, sectionIds, activeId)}</main>
-        <footer className="border-t border-[#e8ece5] bg-white">
+        <main className={chatPage ? "portal-main h-full w-full" : "portal-main anim-page mx-auto w-full max-w-6xl bg-white px-4 py-5"}>{pageChildren(children, sectionIds, activeId)}</main>
+        {/* Chat page ke neeche koi footer / AgriConnect logo nahi —
+            input bar hi screen ke aakhir mein chipka rehta hai. */}
+        <footer className={chatPage ? "hidden" : "border-t border-[#e8ece5] bg-white"}>
           <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-2 px-4 py-4 sm:flex-row sm:justify-between">
             <LeafLogo />
             <p className="text-center text-[11px] text-[#8a978a]">Smart Agriculture. Stronger Farmers.</p>
