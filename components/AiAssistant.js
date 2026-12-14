@@ -14,7 +14,10 @@
 // size/font aam mobile chat jaisa — bara nahi. Koi suggestion questions /
 // chips NAHI hain — user jo dil chahe khud likhta hai. Koi gradient,
 // glow ya robot wala AI look bhi nahi; rang AgriConnect ke apne
-// sabz/safed theme ke hain. AI chat mein double-tick / read-tick
+// sabz/safed theme ke hain. Chat BILKUL KHALI khulti hai — koi
+// ready-made welcome / Assalamualaikum bubble nahi (user ka hukum);
+// baat tabhi shuru hoti hai jab user khud pehla message bheje.
+// AI chat mein double-tick / read-tick
 // system BILKUL NAHI hai (user ka hukum) — bubble ke neeche sirf
 // waqt dikhta hai, koi sent/read tick nahi. (Banday-se-banday
 // wali Messages chat apni jagah waisi hi hai; ye pabandi sirf
@@ -26,13 +29,6 @@
 // recognition; sentence mukammal ho to khud send ho jata hai.
 import { useEffect, useRef, useState } from "react";
 import { LeafLogoMark } from "./LeafLogo";
-
-const WELCOME = {
-  farmer:
-    "Assalam-o-Alaikum! Main aap ka AI Assistant hoon — aap ke farm business ke liye. Boli, kamai, order, mandi rate ya warehouse ki halat, jo bhi zehen mein hai bol dein — main live data dekh kar usi ka jawab deta hoon.",
-  buyer:
-    "Assalam-o-Alaikum! I am your AI Assistant. Talk to me about a crop, your order, or anything at all — for crops I check the live stock first: whether it is available, how much, the price, and where it is.",
-};
 
 // Chat bubble raw plain text hai — server markdown saaf karke
 // bhejta hai, lekin yahan bhi **bold** / # heading / `code` utar
@@ -61,17 +57,16 @@ function stripMarkdown(text) {
 }
 
 // Bubble ke neeche chhota sa waqt, jaise aam chat apps mein hota
-// hai ("11:42 PM"). Welcome message ka waqt nahi dikhta (time null)
-// taake server/client render mein farq na aaye.
+// hai ("11:42 PM").
 function clockTime(ts) {
   if (!ts) return "";
   return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export default function AiAssistant({ audience = "buyer" }) {
-  const [msgs, setMsgs] = useState([
-    { from: "ai", text: WELCOME[audience] || WELCOME.buyer },
-  ]);
+export default function AiAssistant() {
+  // Khali chat: koi welcome bubble nahi — pehla bubble user ka
+  // apna message hota hai, phir assistant jawab deta hai.
+  const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -93,12 +88,40 @@ export default function AiAssistant({ audience = "buyer" }) {
   }, [msgs, busy]);
   // Input bar lambi baat par khud barhta hai (zyada se zyada ~4
   // lines), phir andar scroll hota hai — screen kabhi nahi phat-ti.
+  // Height kabhi 48px se kam NAHI hoti: pehle scrollHeight chhota
+  // milne par khana dab jata tha aur placeholder aadha cut dikhta
+  // tha (user ki screenshot). +2 border ki motai hai, jo
+  // scrollHeight mein shamil nahi hoti.
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+    el.style.height = `${Math.max(48, Math.min(el.scrollHeight + 2, 120))}px`;
   }, [input]);
+  // Keyboard handling: input par tap karte hi composer keyboard ke
+  // UPAR aa jata hai, kabhi us ke peeche nahi chhupta. Jahan layout
+  // viewport khud sikud jata hai (Android Chrome, layout.js mein
+  // interactiveWidget: "resizes-content" + h-dvh) wahan ye inset 0
+  // rehta hai; jahan sirf visual viewport sikudta hai (iOS Safari)
+  // wahan keyboard ki unchai jitni jagah neeche chhod di jati hai,
+  // jis se input bar keyboard ke bilkul upar baith jata hai aur
+  // type karna aaram se hota hai.
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(inset > 60 ? Math.round(inset) : 0);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
 
   // Agar server se jawab kisi wajah se na aaye (function error, ghalat
   // JSON, connection drop) to bhi user ko kabhi ek generic network error
@@ -192,7 +215,8 @@ export default function AiAssistant({ audience = "buyer" }) {
 
   function newConversation() {
     if (busy) return;
-    setMsgs([{ from: "ai", text: WELCOME[audience] || WELCOME.buyer }]);
+    // Nayi chat bhi bilkul khali — koi welcome bubble nahi.
+    setMsgs([]);
     setInput("");
   }
 
@@ -325,6 +349,7 @@ export default function AiAssistant({ audience = "buyer" }) {
     // ke kinaron tak phaili hui hai, bilkul WhatsApp ki tarah.
     <section
       className="flex h-full min-h-0 flex-col overflow-hidden bg-white"
+      style={keyboardInset ? { paddingBottom: `${keyboardInset}px` } : undefined}
       aria-label="AI Assistant chat"
     >
       {/* Header: saada safed, jaise kisi banday se chat khuli ho —
@@ -415,13 +440,16 @@ export default function AiAssistant({ audience = "buyer" }) {
       </div>
 
       {/* Input bar screen ke bilkul neeche chipka hua: safed gol
-          khana, saath mic aur sabz send button — chat background
-          hi peeche dikhta hai, koi alag safed patti/footer nahi.
-          Lambi baat par khana barhta hai; Enter = send, Shift+Enter
-          = nayi line. Neeche safe-area ki jagah bhi hai taake phone
-          ki navigation bar button ko na dhake. */}
+          khana, saath mic aur sabz send button — teeno ek hi
+          unchai (48px) ke, neeche se aligned. Lambi baat par khana
+          barhta hai; Enter = send, Shift+Enter = nayi line. Neeche
+          hamesha kam se kam 12px jagah (ya phone ki safe-area, jo
+          zyada ho) rehti hai taake poora input bar phone ki
+          navigation bar ke UPAR saaf dikhe — daba/cut kabhi nahi.
+          Keyboard khulne par section ki neeche wali jagah
+          (keyboardInset) isay keyboard ke upar utha deti hai. */}
       <form
-        className="flex shrink-0 items-end gap-1.5 bg-white px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="flex shrink-0 items-end gap-2 bg-white px-2.5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onSubmit={(e) => { e.preventDefault(); send(); inputRef.current?.focus(); }}
       >
         <button
@@ -429,7 +457,7 @@ export default function AiAssistant({ audience = "buyer" }) {
           onClick={mic}
           disabled={asking}
           aria-label={listening ? "Listening — tap to stop" : "Voice input"}
-          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full shadow-[0_1px_2px_rgba(20,40,20,0.12)] transition ${listening ? "bg-[#fee2e2] text-[#b91c1c]" : "border border-[#e5e7eb] bg-white text-[#14532d] hover:bg-[#f0fdf4]"} disabled:opacity-50`}
+          className={`grid h-12 w-12 shrink-0 place-items-center rounded-full shadow-[0_1px_2px_rgba(20,40,20,0.12)] transition ${listening ? "bg-[#fee2e2] text-[#b91c1c]" : "border border-[#e5e7eb] bg-white text-[#14532d] hover:bg-[#f0fdf4]"} disabled:opacity-50`}
         >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z" /><path d="M5 11a7 7 0 0 0 14 0" /><path d="M12 18v3" /></svg>
         </button>
@@ -446,15 +474,25 @@ export default function AiAssistant({ audience = "buyer" }) {
           rows={1}
           dir="auto"
           enterKeyHint="send"
+          onFocus={() => {
+            // Tap karte hi keyboard khulta hai aur composer us ke
+            // upar aa jata hai (keyboardInset / dvh); aakhri
+            // messages bhi saath neeche scroll ho jate hain taake
+            // baat-cheet keyboard ke peeche na chhupe.
+            window.setTimeout(() => {
+              const el = scrollRef.current;
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            }, 300);
+          }}
           placeholder={asking ? "Microphone ki permission dein — Allow choose karein…" : listening ? "Sun raha hoon, bol dein…" : langMode === "ur" ? "پیغام لکھیں…" : langMode === "en" ? "Message" : "Message likhein…"}
           aria-label="Your message"
-          className="max-h-28 min-w-0 flex-1 resize-none rounded-[24px] border border-[#e5e7eb] bg-white px-4 py-2.5 text-[15px] leading-[1.4] text-[#1a2e1a] shadow-[0_1px_2px_rgba(20,40,20,0.12)] placeholder:text-[#8aa184]"
+          className="max-h-[120px] min-h-12 min-w-0 flex-1 resize-none overflow-y-auto rounded-[24px] border border-[#e5e7eb] bg-white px-4 py-3 text-[15px] leading-[1.4] text-[#1a2e1a] shadow-[0_1px_2px_rgba(20,40,20,0.12)] placeholder:text-[#8aa184]"
         />
         <button
           type="submit"
           disabled={!input.trim() || busy}
           aria-label="Send message"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#14532d] text-white shadow-[0_1px_2px_rgba(20,40,20,0.18)] transition hover:bg-[#166534] active:scale-95 disabled:opacity-40"
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#14532d] text-white shadow-[0_1px_2px_rgba(20,40,20,0.18)] transition hover:bg-[#166534] active:scale-95 disabled:opacity-40"
         >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87l.01 6.53Z" /></svg>
         </button>

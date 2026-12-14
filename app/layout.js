@@ -16,6 +16,20 @@ export const metadata = {
   },
 };
 
+// Viewport: viewportFit "cover" se env(safe-area-inset-*) asal
+// phone ki safe-area deta hai (chat input bar navigation bar ke
+// upar rehta hai), aur interactiveWidget "resizes-content" se
+// keyboard khulte hi layout viewport sikud jata hai — AI chat ka
+// h-dvh composer keyboard ke UPAR aa jata hai, peeche nahi
+// chhupta. (Jahan ye support nahi, wahan AiAssistant ka
+// visualViewport inset wahi kaam karta hai.)
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+};
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
